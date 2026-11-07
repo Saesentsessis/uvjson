@@ -30,17 +30,17 @@ Run the initialization script to rename the package and replace all placeholders
 
 | Parameter | Placeholder(s) | Purpose |
 |-----------|----------------|---------|
-| `PackageId` | `YOUR_PACKAGE_ID`, `YOUR_PACKAGE_ID_LOWERCASE` | UPM name (`package.json`), test manifests, release `.tgz` prefix, `Installer.PackageId` |
-| `AssemblyName` | `YOUR_ASSEMBLY_NAME` | Asmdef names/filenames, C# namespaces, CI `buildMethod` |
-| `PackageName` | `YOUR_PACKAGE_NAME` (+ installer variants) | Display / descriptive text and installer folder naming only |
+| `PackageId` | `com.saesentsessis.uvjson`, `com.saesentsessis.uvjson` | UPM name (`package.json`), test manifests, release `.tgz` prefix, `Installer.PackageId` |
+| `AssemblyName` | `Saesentsessis.Json.Schema` | Asmdef names/filenames, C# namespaces, CI `buildMethod` |
+| `PackageName` | `Unity Validator for JSON` (+ installer variants) | Display / descriptive text and installer folder naming only |
 
 This script will:
-- Rename directories and files (including `YOUR_ASSEMBLY_NAME.*.asmdef`).
+- Rename directories and files (including `Saesentsessis.Json.Schema.*.asmdef`).
 - Replace the placeholders above in file contents.
 
 ### 4. Update `package.json`
 
-Open `Unity-Package/Assets/root/package.json` and update:
+Open `uvjson/Assets/root/package.json` and update:
 - `description`
 - `author`
 - `keywords`
@@ -68,10 +68,10 @@ Open Unity projects so Unity generates `.meta` files.
 
 - Open Unity Hub.
 - Add the `Installer` folder as a project.
-- Add the `Unity-Package` folder as a project.
+- Add the `uvjson` folder as a project.
 - Open both projects in the Unity Editor to generate `.meta` files.
 
-### 6. Add files under `Unity-Package/Assets/root`
+### 6. Add files under `uvjson/Assets/root`
 
 See [Unity package layout guidelines](https://docs.unity3d.com/Manual/cus-layout.html):
 
@@ -180,7 +180,7 @@ PR workflows use the `pull_request` event (not `pull_request_target`), so secret
 # Final polishing
 
 - Replace this repository `README.md` with information about your package.
-- Copy the package-facing `README.md` into `Unity-Package/Assets/root` as well (a stub is provided there for you to edit).
+- Copy the package-facing `README.md` into `uvjson/Assets/root` as well (a stub is provided there for you to edit).
 
 > Everything outside of the `root` folder is not included in the distributed UPM package. It can still be used for testing or documenting the repository.
 
@@ -199,7 +199,7 @@ When your package is distributed, install it into **another** Unity project (not
 - Run:
 
   ```bash
-  openupm add YOUR_PACKAGE_ID_LOWERCASE
+  openupm add com.saesentsessis.uvjson
   ```
 
   (After `init.ps1`, replace with your real package name / id as documented by OpenUPM.)

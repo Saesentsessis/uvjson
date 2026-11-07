@@ -1,0 +1,12 @@
+fileFormatVersion: 2
+guid: 13ce84165da774747b1af00053adaac2
+ScriptedImporter:
+  internalIDToNameTable: []
+  externalObjects: {}
+  serializedVersion: 2
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+  script: {fileID: 11500000, guid: 6cbc9ac4f05ab3743975328e9a2dbe19, type: 3}
+  produceSymbolsAsset: 1
+  references: []

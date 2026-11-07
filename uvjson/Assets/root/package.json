@@ -1,0 +1,20 @@
+{
+    "name": "com.saesentsessis.uvjson",
+    "displayName": "Unity Validator for JSON",
+    "author": {
+        "name": "Saesentsessis",
+        "url": "https://github.com/Saesentsessis"
+    },
+    "keywords": [
+        "json",
+        "validation",
+        "low level"
+    ],
+    "version": "0.1.0",
+    "unity": "2022.3",
+    "description": "Burst Compiled, Unity-native JSON validator with custom, compact validation format.",
+    "dependencies": {
+        "com.unity.collections": "2.1.4",
+        "com.unity.burst": "1.8.0"
+    }
+}
