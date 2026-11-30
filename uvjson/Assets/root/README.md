@@ -1,5 +1,5 @@
 <div align="center">
-    <h1>Unity Validation for JSON</h1>
+    <h1>Unity Validator for JSON</h1>
 
 [![OpenUPM](https://img.shields.io/npm/v/com.saesentsessis.uvjson?label=OpenUPM&registry_uri=https://package.openupm.com&labelColor=333A41 'OpenUPM package')](https://openupm.com/packages/com.saesentsessis.uvjson/)
 [![Unity Editor](https://img.shields.io/badge/Editor-X?style=flat&logo=unity&labelColor=333A41&color=2A2A2A 'Unity Editor supported')](https://unity.com/releases/editor/archive)
@@ -32,7 +32,7 @@ subset of JSON features, including `number`, `decimal`, `string`, `null`, `bool`
 
 - Unity **2022.3** or newer
 - [`com.unity.collections`](https://docs.unity3d.com/Packages/com.unity.collections@latest) **2.1.4** or newer
-- [`com.unity.burst`](https://docs.unity3d.com/Packages/com.unity.burst@latest) **1.8.0** or newer
+- [`com.unity.burst`](https://docs.unity3d.com/Packages/com.unity.burst@latest) **1.8.25** or newer
 - *optional* [`com.mackysoft.serializereference-extensions`](https://github.com/mackysoft/Unity-SerializeReferenceExtensions) **2.1.0** or newer
 
 ## Installation
@@ -95,4 +95,27 @@ side schema editor (can be imported from `Samples` inside Package Manager).
 
 ### Method 3: Install via Git URL
 
+In Unity, open *Window > Package Manager*, choose *+ > Add package from git URL...* and enter:
+
+```
+https://github.com/Saesentsessis/uvjson.git?path=/uvjson/Assets/root
+```
+
+Append `#<tag>` (for example `#0.1.0`) to pin a release. `com.unity.burst` and `com.unity.collections`
+are resolved from the Unity registry.
+
+## ToDo List
+
+- [ ] Stack based json parser instead of recursive one.
+- [ ] Rewrite Json parser from per-char to a block-scan based one.
+- [ ] Rewrite decimal number parsing into a vectorized form.
+- [ ] Full test coverage over the json validation and json schema validator.
+- [ ] Full test coverage over the number parsing and validation.
+- [ ] Schema generation from plain C# classes.
+- [ ] Burst compiled function API for validation.
+- [ ] Batched jobs and burst compiled function API for validation.
+- [ ] Reduce native allocation count on schema validation.
+
 ## License
+
+Licensed under the [MIT License](./LICENSE).

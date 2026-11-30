@@ -420,7 +420,9 @@ namespace Saesentsessis.Editor.Json.Schema
 
 			var rangePtr = extractedRanges.Ptr;
 			var rangeEndPtr = rangePtr + extractedRanges.Length;
-
+			
+			var textPtr = ctx.Text.GetUnsafePtr();
+			
 			while (rangeEndPtr > rangePtr)
 			{
 				ref readonly var range = ref *rangePtr++;
@@ -429,13 +431,13 @@ namespace Saesentsessis.Editor.Json.Schema
 				
 				if (ctx.RangeHashes.Add(hash) == false)
 					continue;
-				
+
 				var textLength = ctx.Text.Length;
-            
+				
 				if (ctx.Text.Capacity < textLength + range.length)
 					ctx.Text.Capacity = math.max(ctx.Text.Capacity * 2, textLength + range.length);
 
-				UnsafeUtility.MemCpy(ctx.Text.GetUnsafePtr() + textLength, dataPtr + range.start, range.length);
+				UnsafeUtility.MemCpy(textPtr + textLength, dataPtr + range.start, range.length);
 				ctx.Text.Length += range.length;
 
 				ctx.Ranges.Add(new RangeInt(textLength, range.length));

@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Saesentsessis.Json.Schema.Authoring;
 
@@ -23,7 +22,9 @@ namespace Saesentsessis.Json.Schema.Runtime
 		[FieldOffset(4)] public readonly int ArrayElementSchemaIndex;
 
 		// String fields
-		[FieldOffset(2)] public readonly bool CanBeEmpty;
+		[FieldOffset(2)] public readonly JsonStringOptions StringOptions;
+		[FieldOffset(4)] public readonly uint MinLength;
+		[FieldOffset(8)] public readonly uint MaxLength;
 		
 		// Number fields
 		[FieldOffset(2)] public readonly JsonNumberOptions NumberOptions;
@@ -32,6 +33,11 @@ namespace Saesentsessis.Json.Schema.Runtime
 		[FieldOffset(16)] public readonly long MaxLong;
 		[FieldOffset(16)] public readonly double MaxDouble;
 
+		public bool CanBeEmpty => (StringOptions & JsonStringOptions.CanBeEmpty) != 0;
+		public bool HasMinLength => (StringOptions & JsonStringOptions.MinLength) != 0;
+		public bool HasMaxLength => (StringOptions & JsonStringOptions.MaxLength) != 0;
+		public bool HasAnyLengthBound => (StringOptions & JsonStringOptions.InRange) != 0;
+		
 		public bool IsWholeNumber => (NumberOptions & JsonNumberOptions.WholeNumber) != 0;
 		public bool HasMinBound => (NumberOptions & JsonNumberOptions.MinBound) != 0;
 		public bool HasMaxBound => (NumberOptions & JsonNumberOptions.MaxBound) != 0;
@@ -40,81 +46,95 @@ namespace Saesentsessis.Json.Schema.Runtime
 		public static RuntimeJsonSchemaNode Null => CreateNull();
 		public static RuntimeJsonSchemaNode Boolean => CreateBoolean();
 		
+		// Fields overlap (explicit layout), so every constructor clears the whole node first
+		// and then writes only the fields of its type.
+		private RuntimeJsonSchemaNode(JsonSchemaType type)
+		{
+			this = default;
+			Type = type;
+		}
+
+		private RuntimeJsonSchemaNode(int elementSchemaIndex, bool enforceUnique)
+		{
+			this = default;
+			Type = JsonSchemaType.Array;
+			ArrayElementSchemaIndex = elementSchemaIndex;
+			EnforceUniqueElements = enforceUnique;
+		}
+
+		private RuntimeJsonSchemaNode(JsonNumberOptions options, long min, long max)
+		{
+			this = default;
+			Type = JsonSchemaType.Number;
+			NumberOptions = options;
+			MinLong = min;
+			MaxLong = max;
+		}
+
+		private RuntimeJsonSchemaNode(JsonNumberOptions options, double min, double max)
+		{
+			this = default;
+			Type = JsonSchemaType.Number;
+			NumberOptions = options;
+			MinDouble = min;
+			MaxDouble = max;
+		}
+
+		private RuntimeJsonSchemaNode(JsonStringOptions options, uint minLength, uint maxLength)
+		{
+			this = default;
+			Type = JsonSchemaType.String;
+			StringOptions = options;
+			MinLength = minLength;
+			MaxLength = maxLength;
+		}
+
+		private RuntimeJsonSchemaNode(int propertiesStartIndex, int requiredPropertiesCount,
+			int optionalPropertiesCount, bool allowAdditionalProperties)
+		{
+			this = default;
+			Type = JsonSchemaType.Object;
+			PropertiesStartIndex = propertiesStartIndex;
+			RequiredPropertiesCount = requiredPropertiesCount;
+			OptionalPropertiesCount = optionalPropertiesCount;
+			AllowAdditionalProperties = allowAdditionalProperties;
+		}
+
 		public static RuntimeJsonSchemaNode CreateArray(int elementSchemaIndex, bool enforceUnique = false)
 		{
-			var result = new RuntimeJsonSchemaNode();
-			
-			Unsafe.AsRef(in result.Type) = JsonSchemaType.Array;
-			Unsafe.AsRef(in result.ArrayElementSchemaIndex) = elementSchemaIndex;
-			Unsafe.AsRef(in result.EnforceUniqueElements) = enforceUnique;
-
-			return result;
+			return new RuntimeJsonSchemaNode(elementSchemaIndex, enforceUnique);
 		}
 
 		public static RuntimeJsonSchemaNode CreateNumber(JsonNumberOptions options, long min, long max)
 		{
-			var result = new RuntimeJsonSchemaNode();
-			
-			Unsafe.AsRef(in result.Type) = JsonSchemaType.Number;
-			Unsafe.AsRef(in result.NumberOptions) = options;
-			Unsafe.AsRef(in result.MinLong) = min;
-			Unsafe.AsRef(in result.MaxLong) = max;
-
-			return result;
+			return new RuntimeJsonSchemaNode(options, min, max);
 		}
 
 		public static RuntimeJsonSchemaNode CreateNumber(JsonNumberOptions options, double min, double max)
 		{
-			var result = new RuntimeJsonSchemaNode();
-			
-			Unsafe.AsRef(in result.Type) = JsonSchemaType.Number;
-			Unsafe.AsRef(in result.NumberOptions) = options;
-			Unsafe.AsRef(in result.MinDouble) = min;
-			Unsafe.AsRef(in result.MaxDouble) = max;
-
-			return result;
+			return new RuntimeJsonSchemaNode(options, min, max);
 		}
 
-		public static RuntimeJsonSchemaNode CreateString(bool canBeEmpty)
+		public static RuntimeJsonSchemaNode CreateString(JsonStringOptions options, uint minLength, uint maxLength)
 		{
-			var result = new RuntimeJsonSchemaNode();
-			
-			Unsafe.AsRef(in result.Type) = JsonSchemaType.String;
-			Unsafe.AsRef(in result.CanBeEmpty) = canBeEmpty;
-			
-			return result;
+			return new RuntimeJsonSchemaNode(options, minLength, maxLength);
 		}
 
 		public static RuntimeJsonSchemaNode CreateBoolean()
 		{
-			var result = new RuntimeJsonSchemaNode();
-			
-			Unsafe.AsRef(in result.Type) = JsonSchemaType.Boolean;
-			
-			return result;
+			return new RuntimeJsonSchemaNode(JsonSchemaType.Boolean);
 		}
 
 		public static RuntimeJsonSchemaNode CreateNull()
 		{
-			var result = new RuntimeJsonSchemaNode();
-			
-			Unsafe.AsRef(in result.Type) = JsonSchemaType.Null;
-			
-			return result;
+			return new RuntimeJsonSchemaNode(JsonSchemaType.Null);
 		}
 
 		public static RuntimeJsonSchemaNode CreateObject(int propertiesStartIndex, int requiredPropertiesCount,
 			int optionalPropertiesCount, bool allowAdditionalProperties)
 		{
-			var result = new RuntimeJsonSchemaNode();
-			
-			Unsafe.AsRef(in result.Type) = JsonSchemaType.Object;
-			Unsafe.AsRef(in result.PropertiesStartIndex) = propertiesStartIndex;
-			Unsafe.AsRef(in result.RequiredPropertiesCount) = requiredPropertiesCount;
-			Unsafe.AsRef(in result.OptionalPropertiesCount) = optionalPropertiesCount;
-			Unsafe.AsRef(in result.AllowAdditionalProperties) = allowAdditionalProperties;
-			
-			return result;
+			return new RuntimeJsonSchemaNode(propertiesStartIndex, requiredPropertiesCount, optionalPropertiesCount,
+				allowAdditionalProperties);
 		}
 
 		public bool Equals(RuntimeJsonSchemaNode other)
@@ -126,10 +146,13 @@ namespace Saesentsessis.Json.Schema.Runtime
 			{
 				JsonSchemaType.Null or JsonSchemaType.Boolean => true,
 				
-				JsonSchemaType.String => CanBeEmpty == other.CanBeEmpty,
+				JsonSchemaType.String => StringOptions == other.StringOptions
+				                         && MinLength == other.MinLength
+				                         && MaxLength == other.MaxLength,
 				
-				JsonSchemaType.Number => NumberOptions == other.NumberOptions && MinLong == other.MinLong &&
-				                         MaxLong == other.MaxLong,
+				JsonSchemaType.Number => NumberOptions == other.NumberOptions
+				                         && MinLong == other.MinLong
+				                         && MaxLong == other.MaxLong,
 				
 				JsonSchemaType.Array => ArrayElementSchemaIndex == other.ArrayElementSchemaIndex &&
 				                        EnforceUniqueElements == other.EnforceUniqueElements,
@@ -149,28 +172,32 @@ namespace Saesentsessis.Json.Schema.Runtime
 
 		public override int GetHashCode()
 		{
+			const int magic = 397;
+			
 			var hash = (int)Type;
 
 			// Deterministic FNV-1a hash
 			switch (Type)
 			{
 				case JsonSchemaType.String:
-					hash = (hash * 397) ^ CanBeEmpty.GetHashCode();
+					hash = (hash * magic) ^ (int)StringOptions;
+					hash = (hash * magic) ^ MinLength.GetHashCode();
+					hash = (hash * magic) ^ MaxLength.GetHashCode();
 					break;
 				case JsonSchemaType.Number:
-					hash = (hash * 397) ^ (int)NumberOptions;
-					hash = (hash * 397) ^ MinLong.GetHashCode();
-					hash = (hash * 397) ^ MaxLong.GetHashCode();
+					hash = (hash * magic) ^ (int)NumberOptions;
+					hash = (hash * magic) ^ MinLong.GetHashCode();
+					hash = (hash * magic) ^ MaxLong.GetHashCode();
 					break;
 				case JsonSchemaType.Array:
-					hash = (hash * 397) ^ ArrayElementSchemaIndex;
-					hash = (hash * 397) ^ EnforceUniqueElements.GetHashCode();
+					hash = (hash * magic) ^ ArrayElementSchemaIndex;
+					hash = (hash * magic) ^ EnforceUniqueElements.GetHashCode();
 					break;
 				case JsonSchemaType.Object:
-					hash = (hash * 397) ^ PropertiesStartIndex;
-					hash = (hash * 397) ^ RequiredPropertiesCount;
-					hash = (hash * 397) ^ OptionalPropertiesCount;
-					hash = (hash * 397) ^ AllowAdditionalProperties.GetHashCode();
+					hash = (hash * magic) ^ PropertiesStartIndex;
+					hash = (hash * magic) ^ RequiredPropertiesCount;
+					hash = (hash * magic) ^ OptionalPropertiesCount;
+					hash = (hash * magic) ^ AllowAdditionalProperties.GetHashCode();
 					break;
 			}
 			

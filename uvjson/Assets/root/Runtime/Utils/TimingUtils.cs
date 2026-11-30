@@ -2,7 +2,7 @@
 using System.Globalization;
 using Unity.Mathematics;
 
-namespace Saesentsessis.Tests.Json.Schema
+namespace Saesentsessis.Json.Schema.Utils
 {
 	public static class TimingUtils
 	{

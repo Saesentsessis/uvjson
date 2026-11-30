@@ -22,8 +22,12 @@ namespace Saesentsessis.Tests.Json.Schema
 		
 		[SerializeReference, SubclassSelector] private IJsonValidationRule[] rulesA;
 		[SerializeReference, SubclassSelector] private IJsonValidationRule[] rulesB;
+		
+		[SerializeReference, SubclassSelector] private IJsonUtf8ValidationRule[] rulesAUtf8;
+		[SerializeReference, SubclassSelector] private IJsonUtf8ValidationRule[] rulesBUtf8;
 
-		private string[] _texts;
+		private string[] _textsUtf16;
+		private NativeArray<NativeArray<byte>> _textsUtf8;
 		
 		public BenchmarkStats Stats => stats;
 		
@@ -54,11 +58,14 @@ namespace Saesentsessis.Tests.Json.Schema
 				return;
 			}
 
-			_texts = new string[textInputs.Length];
-			
+			_textsUtf16 = new string[textInputs.Length];
+
 			for (var i = textInputs.Length - 1; i >= 0; i--)
-				_texts[i] = textInputs[i].text;
-			
+			{
+				_textsUtf16[i] = textInputs[i].text;
+				// _textsUtf8[i] = textInputs[i].GetData<byte>();
+			}
+
 			var startTimestamp = Stopwatch.GetTimestamp();
 			ExecuteWarmup();
 			var endTimestamp = Stopwatch.GetTimestamp();
@@ -106,17 +113,17 @@ namespace Saesentsessis.Tests.Json.Schema
 				ref readonly var data = ref errors[errorCount];
 				
 				var input = textInputs[data.InputIndex];
-				var text = _texts[data.InputIndex];
+				var text = _textsUtf16[data.InputIndex];
 				
 				Debug.Log($"[{input.name}:{data.Iteration}] {data.Rule}: {data.Result.ToFixedString(text)}");
 			}
 
-			_texts = null;
+			_textsUtf16 = null;
 		}
 
 		private void ExecuteWarmup()
 		{
-			foreach (var text in _texts)
+			foreach (var text in _textsUtf16)
 			{
 				var span = text.AsSpan();
 				
@@ -126,9 +133,56 @@ namespace Saesentsessis.Tests.Json.Schema
 				foreach (var rule in rulesB)
 					rule?.Process(span, out _);
 			}
+
+			foreach (var utf8Buffer in _textsUtf8)
+			{
+				var span = utf8Buffer.AsReadOnlySpan();
+				
+				foreach (var rule in rulesAUtf8)
+					rule?.Process(span, out _);
+
+				foreach (var rule in rulesBUtf8)
+					rule?.Process(span, out _);
+			}
 		}
 
-		private long Execute(IJsonValidationRule[] rules, NativeSlice<long> samples, NativeArray<int> offsets, IterationResult[] errors, ref int errorCount)
+		// private long Execute(IJsonUtf8ValidationRule[] rules, NativeSlice<long> samples, NativeArray<int> offsets,
+		// 	IterationResult[] errors, ref int errorCount)
+		// {
+		// 	var accumulator = 0L;
+		// 	
+		// 	for (var iteration = 0; iteration < iterations; iteration++)
+		// 	{
+		// 		for (var inputIndex = textInputs.Length - 1; inputIndex >= 0; inputIndex--)
+		// 		{
+		// 			var text = _textsUtf8[inputIndex];
+		// 			
+		// 			var span = text.AsSpan();
+		// 			
+		// 			var startTimestamp = Stopwatch.GetTimestamp();
+		// 			
+		// 			foreach (var rule in rules)
+		// 			{
+		// 				if (rule?.Process(span, out var error) ?? true)
+		// 					continue;
+		//
+		// 				errors[errorCount++] = new IterationResult(inputIndex, rule, iteration, error);
+		// 				break;
+		// 			}
+		// 			
+		// 			var endTimestamp = Stopwatch.GetTimestamp();
+		//
+		// 			var delta = endTimestamp - startTimestamp;
+		// 			accumulator += delta;
+		// 			samples[offsets[inputIndex] + iteration] = delta;
+		// 		}
+		// 	}
+		//
+		// 	return accumulator;
+		// }
+
+		private long Execute(IJsonValidationRule[] rules, NativeSlice<long> samples, NativeArray<int> offsets,
+			IterationResult[] errors, ref int errorCount)
 		{
 			var accumulator = 0L;
 			
@@ -136,7 +190,7 @@ namespace Saesentsessis.Tests.Json.Schema
 			{
 				for (var inputIndex = textInputs.Length - 1; inputIndex >= 0; inputIndex--)
 				{
-					var text = _texts[inputIndex];
+					var text = _textsUtf16[inputIndex];
 					
 					var span = text.AsSpan();
 					
@@ -169,7 +223,7 @@ namespace Saesentsessis.Tests.Json.Schema
 			for (var i = textInputs.Length - 1; i >= 0; i--)
 			{
 				var input = textInputs[i];
-				var text = _texts[i];
+				var text = _textsUtf16[i];
 				ref var result = ref results[i];
 
 				var sampleSlice = samples.Slice(offsets[i], iterations);

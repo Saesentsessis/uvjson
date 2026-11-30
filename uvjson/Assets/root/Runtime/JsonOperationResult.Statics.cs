@@ -22,7 +22,6 @@ namespace Saesentsessis.Json.Schema
 				{ (ushort)JsonOperationError.EmptyStream, "Stream is empty. If this is the desired input - leave 'allowEmpty' unchecked." },
 				{ (ushort)JsonOperationError.InvalidRootToken, "JSON doesn't start with '{' or '[' symbol." },
 				{ (ushort)JsonOperationError.TrailingGarbage, "Provided stream is corrupted." },
-				{ (ushort)JsonOperationError.ScopeDepthLimitExceeded, "Reached scope recursion limit of " },
 				{ (ushort)JsonOperationError.StreamOutOfRange, "Length of the stream falls out of range [" },
 				
 				// Values
@@ -35,6 +34,7 @@ namespace Saesentsessis.Json.Schema
 				{ (ushort)JsonOperationError.ExpectedObjectKey, "Error while parsing object: Key is expected. Expected '\"', got '" },
 				{ (ushort)JsonOperationError.ExpectedColon, "Error while parsing object: Expected ':', got '" },
 				{ (ushort)JsonOperationError.InvalidObjectContinuation, "Error while parsing object: Found invalid symbol '" },
+				{ (ushort)JsonOperationError.DuplicateObjectKey, "Error while validating schema: Duplicate object key." },
 				{ (ushort)JsonOperationError.MissingRequiredFields, "Error while validating schema: Missing required fields." },
 				
 				// Arrays
@@ -48,6 +48,10 @@ namespace Saesentsessis.Json.Schema
 				{ (ushort)JsonOperationError.InvalidEscapeCharacter, "Invalid string escape character. Expected '\\\"', '\\\\', '\\/', '\\b', '\\f', '\\n', '\\r', '\\t' or '\\u', got '" },
 				{ (ushort)JsonOperationError.StringIsEmpty, "Error while validating schema: String could not be empty." },
 				{ (ushort)JsonOperationError.InvalidUnicodeEscapeCharacter, "Invalid unicode escape character. Expected hex digit, got '" },
+				{ (ushort)JsonOperationError.UnescapedControlCharacter, "Invalid string: control characters must be escaped, found U+" },
+				{ (ushort)JsonOperationError.InvalidUtf8Sequence, "Invalid UTF-8 sequence starting with byte 0x" },
+				{ (ushort)JsonOperationError.LoneSurrogate, "Invalid string: unpaired surrogate U+" },
+				{ (ushort)JsonOperationError.LoneSurrogateEscape, "Invalid string: unpaired surrogate escape \\u" },
 				
 				// Numbers
 				{ (ushort)JsonOperationError.UnexpectedEndAfterMinus, "Error while parsing number: Reached end of the stream after minus sign." },
@@ -89,6 +93,13 @@ namespace Saesentsessis.Json.Schema
 				{ (ushort)JsonOperationError.InvalidStringDeclaration, "Error while parsing schema: Invalid string declaration." },
 				{ (ushort)JsonOperationError.InvalidOptionalDeclaration, "Error while parsing schema: Invalid optional declaration." },
 				{ (ushort)JsonOperationError.DuplicateAnchorDeclaration, "Error while parsing schema: Duplicate anchor declaration '" },
+				
+				// Usage and resource limits
+				{ (ushort)JsonOperationError.ScopeDepthLimitExceeded, "Reached scope recursion limit of " },
+				{ (ushort)JsonOperationError.InvalidContext, "Validation context is not created." },
+				{ (ushort)JsonOperationError.InvalidSchemaView, "Schema view is empty or its root index is out of range." },
+				{ (ushort)JsonOperationError.ScratchCapacityExceeded, "Validation context scratch is too small (create it with ForSchema); words needed: " },
+				{ (ushort)JsonOperationError.InvalidArguments, "Invalid arguments: negative length, or null data with a positive length." },
 				
 				// Temporary
 				{ (ushort)JsonOperationError.UnsupportedOperation, "Unsupported JSON operation." }

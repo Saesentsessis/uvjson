@@ -5,6 +5,8 @@ namespace Saesentsessis.Json.Schema
 {
 	public struct JsonWriter
 	{
+		private const string IndentString = "    ";
+		
 		private readonly StringBuilder _writer;
 		private int _indent;
 		private bool _newLine;
@@ -113,8 +115,6 @@ namespace Saesentsessis.Json.Schema
 		
 		private void AppendIndent(int indent)
 		{
-			const string IndentString = "    ";
-			
 			while (indent > 0)
 			{
 				indent--;

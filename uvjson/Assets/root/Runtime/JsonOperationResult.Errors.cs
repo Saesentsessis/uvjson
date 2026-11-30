@@ -64,19 +64,23 @@ namespace Saesentsessis.Json.Schema
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static void ExpectedObjectKey(int indexAt, char actual, out JsonOperationResult result)
-			=> result = new JsonOperationResult(JsonOperationError.ExpectedObjectKey, indexAt, actual);
+			=> result = new JsonOperationResult(JsonOperationError.ExpectedObjectKey, indexAt, 0, actual);
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static void ExpectedColon(int indexAt, char actual, out JsonOperationResult result)
-			=> result = new JsonOperationResult(JsonOperationError.ExpectedColon, indexAt, actual);
+			=> result = new JsonOperationResult(JsonOperationError.ExpectedColon, indexAt, 0, actual);
 		
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static void InvalidObjectContinuation(int indexAt, char actual, out JsonOperationResult result)
-			=> result = new JsonOperationResult(JsonOperationError.InvalidObjectContinuation, indexAt, actual);
+			=> result = new JsonOperationResult(JsonOperationError.InvalidObjectContinuation, indexAt, 0, actual);
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static void MissingRequiredFields(int indexAt, out JsonOperationResult result)
 			=> result = new JsonOperationResult(JsonOperationError.MissingRequiredFields, indexAt);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static void DuplicateObjectKey(int indexAt, out JsonOperationResult result)
+			=> result = new JsonOperationResult(JsonOperationError.DuplicateObjectKey, indexAt);
 		
 		#endregion
 
@@ -92,7 +96,7 @@ namespace Saesentsessis.Json.Schema
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static unsafe void InvalidArrayContinuation(int indexAt, char actual, out JsonOperationResult result)
-			=> result = new JsonOperationResult(JsonOperationError.InvalidArrayContinuation, indexAt, actual);
+			=> result = new JsonOperationResult(JsonOperationError.InvalidArrayContinuation, indexAt, 0, actual);
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static unsafe void DuplicateArrayElement(int indexAt, int duplicateIndexAt, out JsonOperationResult result)
@@ -112,7 +116,7 @@ namespace Saesentsessis.Json.Schema
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static void InvalidEscapeCharacter(int indexAt, char actual, out JsonOperationResult result)
-			=> result = new JsonOperationResult(JsonOperationError.InvalidEscapeCharacter, indexAt, actual);
+			=> result = new JsonOperationResult(JsonOperationError.InvalidEscapeCharacter, indexAt, 0, actual);
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static void StringIsEmpty(int indexAt, out JsonOperationResult result)
@@ -120,7 +124,29 @@ namespace Saesentsessis.Json.Schema
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static void InvalidUnicodeEscapeCharacter(int indexAt, char actual, out JsonOperationResult result)
-			=> result = new JsonOperationResult(JsonOperationError.InvalidUnicodeEscapeCharacter, indexAt, actual);
+			=> result = new JsonOperationResult(JsonOperationError.InvalidUnicodeEscapeCharacter, indexAt, 0, actual);
+
+		/// <summary>A raw unit below U+0020 inside a string; <paramref name="unit"/> is its value.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static void UnescapedControlCharacter(int indexAt, int unit, out JsonOperationResult result)
+			=> result = new JsonOperationResult(JsonOperationError.UnescapedControlCharacter, indexAt, 0, (ulong)unit);
+
+		/// <summary>An ill-formed UTF-8 sequence; <paramref name="leadByte"/> is the byte at <paramref name="indexAt"/>.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static void InvalidUtf8Sequence(int indexAt, int leadByte, out JsonOperationResult result)
+			=> result = new JsonOperationResult(JsonOperationError.InvalidUtf8Sequence, indexAt, 0, (ulong)leadByte);
+
+		/// <summary>An unpaired raw UTF-16 surrogate; <paramref name="unit"/> is its value.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static void LoneSurrogate(int indexAt, int unit, out JsonOperationResult result)
+			=> result = new JsonOperationResult(JsonOperationError.LoneSurrogate, indexAt, 0, (ulong)unit);
+
+		/// <summary>
+		/// An unpaired surrogate escape; <paramref name="indexAt"/> is its backslash, <paramref name="code"/> its value.
+		/// </summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static void LoneSurrogateEscape(int indexAt, int code, out JsonOperationResult result)
+			=> result = new JsonOperationResult(JsonOperationError.LoneSurrogateEscape, indexAt, 0, (ulong)code);
 		
 		#endregion
 
@@ -271,6 +297,26 @@ namespace Saesentsessis.Json.Schema
 			*(int*)&metadata = length;
 			result = new JsonOperationResult(JsonOperationError.DuplicateAnchorDeclaration, indexAt, 0, metadata);
 		}
+
+		#endregion
+
+		#region Usage and resource limits
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static void InvalidContext(out JsonOperationResult result)
+			=> result = new JsonOperationResult(JsonOperationError.InvalidContext, 0);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static void InvalidSchemaView(out JsonOperationResult result)
+			=> result = new JsonOperationResult(JsonOperationError.InvalidSchemaView, 0);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static void InvalidArguments(out JsonOperationResult result)
+			=> result = new JsonOperationResult(JsonOperationError.InvalidArguments, 0);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static void ScratchCapacityExceeded(int indexAt, int wordsNeeded, out JsonOperationResult result)
+			=> result = new JsonOperationResult(JsonOperationError.ScratchCapacityExceeded, indexAt, 0, (ulong)wordsNeeded);
 
 		#endregion
 

@@ -1,0 +1,310 @@
+﻿using System.Runtime.CompilerServices;
+
+namespace Saesentsessis.Json.Schema.Validation.Core
+{
+	/// <summary>
+	/// Leaf scanning shared by <see cref="StructuralValidator{TUnits}"/> and <see cref="SchemaValidator{TUnits}"/>.
+	/// </summary>
+	/// <remarks>
+	/// Every method takes the cursor by value and returns the cursor after the token, or -1 after writing the error to
+	/// <c>result</c>. The cursor therefore stays in a register inside the loops instead of being stored through
+	/// <c>this</c> on every code unit (the validators' result pointer may alias their fields, so Burst can't keep a
+	/// field in a register).
+	/// </remarks>
+	internal static unsafe class JsonScanner<TUnits> where TUnits : struct, ICodeUnits
+	{
+		// Bits 9 ('\t'), 10 ('\n'), 13 ('\r') and 32 (' ')
+		private const ulong WhitespaceBits = (1ul << 9) | (1ul << 10) | (1ul << 13) | (1ul << 32);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static bool IsWhitespace(int c) => (uint)c <= 32u && ((WhitespaceBits >> c) & 1ul) != 0;
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static bool IsDigit(int c) => (uint)(c - '0') <= 9u;
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static bool IsLetter(int c) => (uint)((c | 0x20) - 'a') <= 25u;
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static bool IsHexDigit(int c) => IsDigit(c) || (uint)((c | 0x20) - 'a') <= 5u;
+
+		/// <summary>Index of the first non-whitespace unit at or after <paramref name="index"/>, or the length.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static int SkipWhitespaces(byte* data, int length, int index)
+		{
+			var units = default(TUnits);
+
+			while (index < length && IsWhitespace(units.Load(data, index)))
+				index++;
+
+			return index;
+		}
+
+		/// <summary>
+		/// Skips a string whose opening quote is at <paramref name="index"/>, validating it as RFC 8259 requires: escapes
+		/// (surrogate escapes paired), no raw control characters, well-formed UTF-8 or paired UTF-16 surrogates. Returns
+		/// the index after the closing quote, or -1.
+		/// </summary>
+		/// <remarks>Not inlined: its SWAR constants would make every caller (the per-value dispatch) save and
+		/// restore four more registers on every value, strings or not (measured: -31% on an integer array).</remarks>
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		public static int SkipString(byte* data, int length, int index, JsonOperationResult* result)
+		{
+			var units = default(TUnits);
+			var lanes = units.UnitsPerChunk;
+
+			// Skip the opening quote
+			index++;
+
+			while (true)
+			{
+				// Whole chunks, unaligned: x64 handles unaligned 8-byte loads at full speed
+				while (index <= length - lanes)
+				{
+					var mask = units.StringStopMask(data, index);
+
+					if (mask != 0)
+					{
+						index += units.LowestLane(mask);
+						goto Found;
+					}
+
+					index += lanes;
+				}
+
+				// Tail shorter than a chunk
+				while (index < length)
+				{
+					if (units.IsStringStop(units.Load(data, index)))
+						goto Found;
+
+					index++;
+				}
+
+				JsonOperationResult.UnexpectedEndWhileParsingString(index, out *result);
+				return -1;
+
+				Found:
+				var c = units.Load(data, index);
+
+				if (c == '"')
+					return index + 1;
+
+				// An escape, a control character or a multi-unit character: validate it and continue after it
+				if (c == '\\')
+					index = HandleEscape(data, length, index, result);
+				else if (c < 0x20)
+				{
+					JsonOperationResult.UnescapedControlCharacter(index, c, out *result);
+					return -1;
+				}
+				else
+					index = units.SkipMultiUnit(data, length, index, result);
+
+				if (index < 0)
+					return -1;
+			}
+		}
+
+		/// <summary>
+		/// Validates the escape sequence whose backslash is at <paramref name="index"/>. Returns the index after it,
+		/// or -1. A high surrogate escape (<c>\uD800</c>-<c>\uDBFF</c>) must be followed by a low one
+		/// (<c>\uDC00</c>-<c>\uDFFF</c>), and a low one must follow a high one.
+		/// </summary>
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		public static int HandleEscape(byte* data, int length, int index, JsonOperationResult* result)
+		{
+			var units = default(TUnits);
+			var backslash = index;
+
+			// Skip '\'
+			index++;
+
+			if ((uint)index >= (uint)length)
+			{
+				JsonOperationResult.UnexpectedEndWhileParsingString(index, out *result);
+				return -1;
+			}
+
+			var c = units.Load(data, index);
+
+			if (c == '"' || c == '\\' || c == '/' || c == 'b' || c == 'f' || c == 'n' || c == 'r' || c == 't')
+				return index + 1;
+
+			if (c != 'u')
+			{
+				JsonOperationResult.InvalidEscapeCharacter(index, (char)c, out *result);
+				return -1;
+			}
+
+			index++;
+
+			var code = ReadHex4(data, length, index, result);
+
+			if (code < 0)
+				return -1;
+
+			index += 4;
+
+			if ((uint)(code - 0xD800) >= 0x800u)
+				return index;
+
+			// A surrogate: a high one must be followed by "\u" and a low one. ReadHex4 left a unit after the digits
+			if (code < 0xDC00 && units.Load(data, index) == '\\')
+			{
+				if (index + 1 >= length)
+				{
+					JsonOperationResult.UnexpectedEndWhileParsingString(index + 1, out *result);
+					return -1;
+				}
+
+				if (units.Load(data, index + 1) == 'u')
+				{
+					var low = ReadHex4(data, length, index + 2, result);
+
+					if (low < 0)
+						return -1;
+
+					if ((uint)(low - 0xDC00) < 0x400u)
+						return index + 6;
+				}
+			}
+
+			JsonOperationResult.LoneSurrogateEscape(backslash, code, out *result);
+			return -1;
+		}
+
+		/// <summary>
+		/// The four hex digits at <paramref name="index"/> of a <c>\u</c> escape as a number, or -1 after writing the
+		/// error. As in the twins, a unit must follow the digits (at least the closing quote).
+		/// </summary>
+		private static int ReadHex4(byte* data, int length, int index, JsonOperationResult* result)
+		{
+			var units = default(TUnits);
+
+			if (index + 4 >= length)
+			{
+				JsonOperationResult.UnexpectedEndWhileParsingString(index, out *result);
+				return -1;
+			}
+
+			var code = 0;
+
+			for (var i = 0; i < 4; i++)
+			{
+				var c = units.Load(data, index + i);
+
+				if (IsHexDigit(c) == false)
+				{
+					JsonOperationResult.InvalidUnicodeEscapeCharacter(index + i, (char)c, out *result);
+					return -1;
+				}
+
+				code = (code << 4) | (c <= '9' ? c - '0' : (c | 0x20) - 'a' + 10);
+			}
+
+			return code;
+		}
+
+		/// <summary>
+		/// Skips <c>true</c>, <c>false</c> or <c>null</c> at <paramref name="index"/>. Returns the index after it, or -1.
+		/// </summary>
+		/// <remarks>Only the literal itself: what follows it is the caller's to check.</remarks>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public static int SkipLiteral(byte* data, int length, int index, JsonOperationResult* result)
+		{
+			var units = default(TUnits);
+			var remaining = length - index;
+
+			if (remaining >= 4 && (units.IsTrue(data, index) || units.IsNull(data, index)))
+				return index + 4;
+
+			if (remaining >= 5 && units.IsFals(data, index) && units.Load(data, index + 4) == 'e')
+				return index + 5;
+
+			JsonOperationResult.InvalidLiteral(index, out *result);
+			return -1;
+		}
+
+		/// <summary>
+		/// Skips a number (optional minus, integer, fraction, exponent) starting at <paramref name="index"/>. Returns
+		/// the index after it, or -1.
+		/// </summary>
+		public static int SkipNumber(byte* data, int length, int index, JsonOperationResult* result)
+		{
+			var units = default(TUnits);
+
+			if (units.Load(data, index) == '-')
+				index++;
+
+			if ((uint)index >= (uint)length)
+			{
+				JsonOperationResult.UnexpectedEndAfterMinus(index, out *result);
+				return -1;
+			}
+
+			// Integer part
+			var c = units.Load(data, index);
+
+			if (c == '0')
+			{
+				index++;
+
+				if (index < length && IsDigit(units.Load(data, index)))
+				{
+					JsonOperationResult.LeadingZero(index, out *result);
+					return -1;
+				}
+			}
+			else if ((uint)(c - '1') <= 8u)
+			{
+				index++;
+
+				while (index < length && IsDigit(units.Load(data, index)))
+					index++;
+			}
+			else
+			{
+				JsonOperationResult.InvalidIntegerPart(index, out *result);
+				return -1;
+			}
+
+			// Optional fraction part
+			if (index < length && units.Load(data, index) == '.')
+			{
+				index++;
+
+				if ((uint)index >= (uint)length || IsDigit(units.Load(data, index)) == false)
+				{
+					JsonOperationResult.MissingFractionDigits(index, out *result);
+					return -1;
+				}
+
+				while (index < length && IsDigit(units.Load(data, index)))
+					index++;
+			}
+
+			// Optional exponent part
+			if (index < length && (units.Load(data, index) | 0x20) == 'e')
+			{
+				index++;
+
+				if (index < length && units.Load(data, index) is '+' or '-')
+					index++;
+
+				if ((uint)index >= (uint)length || IsDigit(units.Load(data, index)) == false)
+				{
+					JsonOperationResult.MissingExponentDigits(index, out *result);
+					return -1;
+				}
+
+				index++;
+
+				while (index < length && IsDigit(units.Load(data, index)))
+					index++;
+			}
+
+			return index;
+		}
+	}
+}

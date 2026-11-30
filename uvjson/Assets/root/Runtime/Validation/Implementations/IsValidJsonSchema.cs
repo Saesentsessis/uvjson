@@ -1,5 +1,4 @@
 using System;
-using Saesentsessis.Json.Schema;
 using Saesentsessis.Json.Schema.Jobs;
 using Unity.Collections;
 using Unity.Jobs;
@@ -23,15 +22,18 @@ namespace Saesentsessis.Json.Schema.Validation.Implementations
 			fixed (char* dataPtr = data)
 			{
 				ref readonly var runtimeSchema = ref schema.RuntimeSchema;
+				using var context = JsonValidationContext.ForSchema(runtimeSchema.AsView(),
+					JsonValidationContext.DefaultMaxDepth, Allocator.TempJob);
 				
-				var job = new ValidateJsonSchemaJob
+				var job = new ValidateJsonSchemaUtf16Job
 				{
 					DataPtr = dataPtr,
 					Length = data.Length,
 					Result = resultReference,
 					Nodes = runtimeSchema.Nodes,
 					Properties = runtimeSchema.Properties,
-					CanBeEmpty = allowEmpty
+					CanBeEmpty = allowEmpty,
+					Context = context
 				};
 				
 				job.RunByRef();

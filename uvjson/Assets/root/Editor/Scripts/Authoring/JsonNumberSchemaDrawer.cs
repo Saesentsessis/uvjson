@@ -1,6 +1,6 @@
-﻿using System.Runtime.CompilerServices;
-using Saesentsessis.Json.Schema;
+﻿using Saesentsessis.Json.Schema;
 using Saesentsessis.Json.Schema.Authoring;
+using Unity.Collections.LowLevel.Unsafe;
 using UnityEditor;
 using UnityEngine;
 
@@ -45,9 +45,9 @@ namespace Saesentsessis.Editor.Json.Schema.Authoring
 				var min = minProperty.longValue;
 
 				EditorGUI.BeginChangeCheck();
-				var newMin = EditorGUI.DoubleField(rect, "Min", Unsafe.As<long, double>(ref min));
+				var newMin = EditorGUI.DoubleField(rect, "Min", UnsafeUtility.As<long, double>(ref min));
 				if (EditorGUI.EndChangeCheck())
-					minProperty.longValue = Unsafe.As<double, long>(ref newMin);
+					minProperty.longValue = UnsafeUtility.As<double, long>(ref newMin);
 			}
 			else
 				EditorGUI.PropertyField(rect, minProperty);
@@ -63,9 +63,9 @@ namespace Saesentsessis.Editor.Json.Schema.Authoring
 				var max = maxProperty.longValue;
 				
 				EditorGUI.BeginChangeCheck();
-				var newMax = EditorGUI.DoubleField(rect, "Max", Unsafe.As<long, double>(ref max));
+				var newMax = EditorGUI.DoubleField(rect, "Max", UnsafeUtility.As<long, double>(ref max));
 				if (EditorGUI.EndChangeCheck())
-					maxProperty.longValue = Unsafe.As<double, long>(ref newMax);
+					maxProperty.longValue = UnsafeUtility.As<double, long>(ref newMax);
 			}
 			else
 				EditorGUI.PropertyField(rect, maxProperty);

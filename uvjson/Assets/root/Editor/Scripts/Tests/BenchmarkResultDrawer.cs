@@ -1,4 +1,5 @@
-﻿using Saesentsessis.Tests.Json.Schema;
+﻿using Saesentsessis.Json.Schema.Utils;
+using Saesentsessis.Tests.Json.Schema;
 using Unity.Mathematics;
 using UnityEditor;
 using UnityEngine;
@@ -46,19 +47,19 @@ namespace Saesentsessis.Editor.Json.Schema.Tests
 			var infoRect = new Rect(position.x + labelWidth, position.y, (position.width - labelWidth) / 5f,
 				EditorGUIUtility.singleLineHeight);
 
-			EditorGUI.LabelField(infoRect, $"SUM {TimingUtils.FormatTicks(self.totalTime)}", EditorStyles.miniLabel);
+			EditorGUI.LabelField(infoRect, $"SUM {FormatUtils.FormatTicks(self.totalTime)}", EditorStyles.miniLabel);
 			
 			infoRect.x += infoRect.width;
-			EditorGUI.LabelField(infoRect, $"AVG {TimingUtils.FormatTicks(self.averageTime)}", EditorStyles.miniLabel);
+			EditorGUI.LabelField(infoRect, $"AVG {FormatUtils.FormatTicks(self.averageTime)}", EditorStyles.miniLabel);
 
 			infoRect.x += infoRect.width;
-			EditorGUI.LabelField(infoRect, $"MED {TimingUtils.FormatTicks(self.medianTime)}", EditorStyles.miniLabel);
+			EditorGUI.LabelField(infoRect, $"MED {FormatUtils.FormatTicks(self.medianTime)}", EditorStyles.miniLabel);
 
 			infoRect.x += infoRect.width;
-			EditorGUI.LabelField(infoRect, $"MIN {TimingUtils.FormatMicroseconds(min)}", EditorStyles.miniLabel);
+			EditorGUI.LabelField(infoRect, $"MIN {FormatUtils.FormatTicks(self.minTime)}", EditorStyles.miniLabel);
 			
 			infoRect.x += infoRect.width;
-			EditorGUI.LabelField(infoRect, $"MAX {TimingUtils.FormatMicroseconds(max)}", EditorStyles.miniLabel);
+			EditorGUI.LabelField(infoRect, $"MAX {FormatUtils.FormatTicks(self.maxTime)}", EditorStyles.miniLabel);
 
 			if (property.isExpanded == false)
 			{

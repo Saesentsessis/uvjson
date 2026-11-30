@@ -4,13 +4,13 @@ using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
 using UnityEngine;
 
-namespace Saesentsessis.Json.Schema.Runtime
+namespace Saesentsessis.Json.Schema.Utils
 {
 	[BurstCompile]
 	public static class StringUtils
 	{
-		private const ulong FNV64Offset = 14695981039346656037;
-		private const ulong FNV64Prime = 1099511628211;
+		internal const ulong FNV64Offset = 14695981039346656037;
+		internal const ulong FNV64Prime = 1099511628211;
 		
 		// ReSharper disable once InconsistentNaming
 		public static int CalculateFNV1aHash(ReadOnlySpan<byte> data)

@@ -1,8 +1,13 @@
 ﻿using System.Runtime.CompilerServices;
+using Unity.Burst;
+using Unity.Burst.Intrinsics;
+using Unity.Collections.LowLevel.Unsafe;
+using Unity.Mathematics;
 
 namespace Saesentsessis.Json.Schema.Utils
 {
-	public static class ParsingUtils
+	[BurstCompile]
+	public static partial class ParsingUtils
 	{
 		/// <summary>
 		/// Digits from 0 to 9 inclusive

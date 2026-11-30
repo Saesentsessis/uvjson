@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Unity.Burst;
 using Unity.Collections;
+using Unity.Collections.LowLevel.Unsafe;
 using Unity.Mathematics;
 
 namespace Saesentsessis.Json.Schema
@@ -15,6 +16,12 @@ namespace Saesentsessis.Json.Schema
 		public readonly ushort TokenLength; // ToDo
 		public readonly int CharacterIndex;
 		public readonly ulong ErrorMetadata;
+
+		/// <summary>
+		/// The call failed for a usage or resource reason (depth limit, uncreated context or schema view), not because
+		/// the input is invalid.
+		/// </summary>
+		public bool IsResourceError => ((ushort)ErrorCode & 0xFF00) == 0x0900;
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		private JsonOperationResult(JsonOperationError errorCode, int characterIndex, ushort tokenLength = 0, ulong metadata = 0ul)
@@ -60,14 +67,15 @@ namespace Saesentsessis.Json.Schema
 
 				// Stream
 				case JsonOperationError.ScopeDepthLimitExceeded:
+				case JsonOperationError.ScratchCapacityExceeded:
 				case JsonOperationError.DuplicateArrayElement:
-					result.Append(Unsafe.As<ulong, int>(ref meta));
+					result.Append(UnsafeUtility.As<ulong, int>(ref meta));
 					result.Add((byte)'.');
 					break;
 				case JsonOperationError.FoundUnresolvedReference:
 				case JsonOperationError.DuplicateAnchorDeclaration:
 					result.Append(CharacterIndex);
-					result.Append(CharacterIndex + Unsafe.As<ulong, int>(ref meta));
+					result.Append(CharacterIndex + UnsafeUtility.As<ulong, int>(ref meta));
 					result.Add((byte)'\'');
 					result.Add((byte)'.');
 					break;
@@ -90,6 +98,17 @@ namespace Saesentsessis.Json.Schema
 					result.Append((FixedString32Bytes)"', expected ',' or ']'.");
 					break;
 
+				case JsonOperationError.UnescapedControlCharacter:
+				case JsonOperationError.LoneSurrogate:
+				case JsonOperationError.LoneSurrogateEscape:
+					AppendHex(ref result, meta, 4);
+					result.Add((byte)'.');
+					break;
+				case JsonOperationError.InvalidUtf8Sequence:
+					AppendHex(ref result, meta, 2);
+					result.Add((byte)'.');
+					break;
+
 				case JsonOperationError.WholeNumberIsTooSmall:
 				case JsonOperationError.WholeNumberIsTooLarge:
 					result.Append(math.aslong(meta));
@@ -104,6 +123,16 @@ namespace Saesentsessis.Json.Schema
 			}
 
 			return true;
+		}
+
+		// Upper-case hex, exactly `digits` digits
+		private static void AppendHex(ref FixedString512Bytes result, ulong value, int digits)
+		{
+			for (var shift = (digits - 1) * 4; shift >= 0; shift -= 4)
+			{
+				var digit = (int)((value >> shift) & 0xF);
+				result.Add((byte)(digit < 10 ? '0' + digit : 'A' + digit - 10));
+			}
 		}
 
 		public unsafe FixedString512Bytes ToFixedString(ReadOnlySpan<byte> data)

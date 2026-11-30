@@ -2,15 +2,16 @@
 using System.Collections.Generic;
 using Saesentsessis.Json.Schema.Authoring;
 using Saesentsessis.Json.Schema.Runtime;
+using Saesentsessis.Json.Schema.Utils;
 using Unity.Collections;
 using UnityEngine;
-#if UNITY_6_OR_NEWER == FALSE
+#if UNITY_6000_0_OR_NEWER == FALSE
 using EntityId = System.Int32;
 #endif
 
 namespace Saesentsessis.Json.Schema
 {
-	[CreateAssetMenu(fileName = "New JSON Schema", menuName = "Data/Remote Config/JSON Schema")]
+	[CreateAssetMenu(fileName = "New JSON Schema", menuName = "Saesentsessis/JsonSchema/Schema Asset")]
 	public class JsonSchemaDescriptorAsset : JsonSchemaDescriptor, ISerializationCallbackReceiver
 	{
 		[SerializeReference, SubclassSelector] private IJsonSchemaNode root;

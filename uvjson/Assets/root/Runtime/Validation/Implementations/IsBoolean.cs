@@ -1,5 +1,4 @@
 ﻿using System;
-using Unity.Collections;
 
 namespace Saesentsessis.Json.Schema.Validation.Implementations
 {

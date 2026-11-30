@@ -1,4 +1,5 @@
-﻿using Saesentsessis.Tests.Json.Schema;
+﻿using Saesentsessis.Json.Schema.Utils;
+using Saesentsessis.Tests.Json.Schema;
 using UnityEditor;
 
 namespace Saesentsessis.Editor.Json.Schema.Tests
@@ -24,24 +25,27 @@ namespace Saesentsessis.Editor.Json.Schema.Tests
 
 			var stats = typedTarget.Stats;
 
-			var rawA = TimingUtils.TicksToMicroseconds(stats.rawTimeA);
-			var rawB = TimingUtils.TicksToMicroseconds(stats.rawTimeB);
-			var effectiveA = TimingUtils.TicksToMicroseconds(stats.effectiveTimeA);
-			var effectiveB = TimingUtils.TicksToMicroseconds(stats.effectiveTimeB);
+			var rawA = FormatUtils.FormatTicks(stats.rawTimeA);
+			var rawB = FormatUtils.FormatTicks(stats.rawTimeB);
+			var effectiveA = FormatUtils.FormatTicks(stats.effectiveTimeA);
+			var effectiveB = FormatUtils.FormatTicks(stats.effectiveTimeB);
+
+			var execA = (double)stats.effectiveTimeA / stats.rawTimeA;
+			var execB = (double)stats.effectiveTimeB / stats.rawTimeB;
 			
-			EditorGUI.LabelField(rect, $"WARM {TimingUtils.FormatMicroseconds(TimingUtils.TicksToMicroseconds(stats.warmupTime))}", EditorStyles.miniBoldLabel);
+			EditorGUI.LabelField(rect, $"WARM {FormatUtils.FormatTicks(stats.warmupTime)}", EditorStyles.miniBoldLabel);
 
 			rect.x += rect.width;
-			EditorGUI.LabelField(rect, $"RAWA {TimingUtils.FormatMicroseconds(rawA)}", EditorStyles.miniBoldLabel);
+			EditorGUI.LabelField(rect, $"RAWA {rawA}", EditorStyles.miniBoldLabel);
 
 			rect.x += rect.width;
-			EditorGUI.LabelField(rect, $"EFFA {TimingUtils.FormatMicroseconds(effectiveA)} ({TimingUtils.FormatPercent(effectiveA / rawA)})", EditorStyles.miniBoldLabel);
+			EditorGUI.LabelField(rect, $"EFFA {effectiveA} ({TimingUtils.FormatPercent(execA)})", EditorStyles.miniBoldLabel);
 			
 			rect.x += rect.width;
-			EditorGUI.LabelField(rect, $"RAWB {TimingUtils.FormatMicroseconds(rawB)}", EditorStyles.miniBoldLabel);
+			EditorGUI.LabelField(rect, $"RAWB {rawB}", EditorStyles.miniBoldLabel);
 			
 			rect.x += rect.width;
-			EditorGUI.LabelField(rect, $"EFFB {TimingUtils.FormatMicroseconds(effectiveB)} ({TimingUtils.FormatPercent(effectiveB / rawB)})", EditorStyles.miniBoldLabel);
+			EditorGUI.LabelField(rect, $"EFFB {effectiveB} ({TimingUtils.FormatPercent(execB)})", EditorStyles.miniBoldLabel);
 			
 			var resultsBProp = serializedObject.FindProperty("resultsB");
 			

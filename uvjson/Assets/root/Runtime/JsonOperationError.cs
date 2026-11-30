@@ -9,7 +9,6 @@
 		EmptyStream 						= 0x0001,
 		InvalidRootToken 					= 0x0002,
 		TrailingGarbage 					= 0x0003,
-		ScopeDepthLimitExceeded				= 0x0004,
 		StreamOutOfRange 					= 0x0005,
 		
 		// Generic value parsing (0x0100-0x01FF range)
@@ -23,6 +22,7 @@
 		ExpectedColon                  		= 0x0203,
 		InvalidObjectContinuation      		= 0x0204,
 		MissingRequiredFields				= 0x0205,
+		DuplicateObjectKey					= 0x0206,
 		
 		// Array parsing (0x0300-0x03FF range)
 		UnexpectedEndWhileParsingArray  	= 0x0300,
@@ -35,6 +35,10 @@
 		InvalidEscapeCharacter         		= 0x0401,
 		StringIsEmpty						= 0x0402,
 		InvalidUnicodeEscapeCharacter 		= 0x0403,
+		UnescapedControlCharacter			= 0x0404,
+		InvalidUtf8Sequence					= 0x0405,
+		LoneSurrogate						= 0x0406,
+		LoneSurrogateEscape					= 0x0407,
 		
 		// Number parsing (0x0500-0x05FF range)
 		UnexpectedEndAfterMinus				= 0x0500,
@@ -76,6 +80,13 @@
 		InvalidStringDeclaration			= 0x0806,
 		InvalidOptionalDeclaration			= 0x0807,
 		DuplicateAnchorDeclaration			= 0x0808,
+		
+		// Usage and resource limits (0x0900-0x09FF range): not a verdict about the input itself
+		ScopeDepthLimitExceeded				= 0x0900,
+		InvalidContext						= 0x0901,
+		InvalidSchemaView					= 0x0902,
+		InvalidArguments					= 0x0903,
+		ScratchCapacityExceeded				= 0x0904,
 		
 		// Temporary (0xFF00-0xFFFF range)
 		UnsupportedOperation				= 0xff00,

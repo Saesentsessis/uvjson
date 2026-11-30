@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Globalization;
-using Unity.Collections;
 
 namespace Saesentsessis.Json.Schema.Validation.Implementations
 {

@@ -2,21 +2,19 @@
 using System.Collections.Generic;
 using Saesentsessis.Json.Schema.Runtime;
 using Saesentsessis.Json.Schema.Utils;
-using Saesentsessis.Json.Schema.Authoring;
 using Unity.Burst;
 using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
 using Unity.Jobs;
 using Unity.Mathematics;
 using UnityEngine;
-#if UNITY_6000_0_OR_NEWER
-using UnityEngine;
-#else
+#if UNITY_6000_0_OR_NEWER == false
 using EntityId = System.Int32;
 #endif
 
 namespace Saesentsessis.Json.Schema.Jobs
 {
+	// ToDo: refactor this job from recursive parser to a stack based one.
 	[BurstCompile(DisableSafetyChecks = true)]
 	public unsafe partial struct ParseJsonSchemaJob : IJob
 	{
@@ -215,7 +213,7 @@ namespace Saesentsessis.Json.Schema.Jobs
 					break;
 
 				case 0x64: // 'd'
-					if (_index + 7 < Length && (c & SevenSymbolMask) == DecimalMagic)
+					if (_index + 7 <= Length && (c & SevenSymbolMask) == DecimalMagic)
 					{
 						_index += 7;
 						return ParseDecimalDeclaration(out index);
@@ -245,7 +243,7 @@ namespace Saesentsessis.Json.Schema.Jobs
 						return true;
 					}
 					
-					if (_index + 6 < Length && (c & SixSymbolMask) == NumberMagic)
+					if (_index + 6 <= Length && (c & SixSymbolMask) == NumberMagic)
 					{
 						_index += 6;
 						return ParseNumberDeclaration(out index);
@@ -261,7 +259,7 @@ namespace Saesentsessis.Json.Schema.Jobs
 					break;
 
 				case 0x73: // 's'
-					if (_index + 6 < Length && (c & SixSymbolMask) == StringMagic)
+					if (_index + 6 <= Length && (c & SixSymbolMask) == StringMagic)
 					{
 						_index += 6;
 						return ParseStringDeclaration(out index);
@@ -789,20 +787,34 @@ namespace Saesentsessis.Json.Schema.Jobs
 
 					if (_index >= Length)
 						break;
-				
-					if (NumberParsingUtils.ParseWholeNumber(DataPtr, Length, ref _index,
-						    ref *Result.GetUnsafePtrWithoutChecks(), out var integerRange) == false)
-						return false;
 
-					if (integerRange.length > 19)
+					var digitCount = Int64Parser.GetNumberLength(DataPtr + _index, Length, negative);
+					var integerRange = new RangeInt(_index, digitCount);
+					_index += digitCount;
+					
+					// if (NumberParsingUtils.ParseWholeNumber(DataPtr, Length, ref _index,
+					// 	    ref *Result.GetUnsafePtrWithoutChecks(), out var integerRange) == false)
+					// 	return false;
+
+					if (digitCount == 0)
 					{
-						JsonOperationResult.WholeNumberOverflow(_index, out *Result.GetUnsafePtrWithoutChecks());
+						JsonOperationResult.InvalidNumberDeclaration(_index, out *Result.GetUnsafePtrWithoutChecks());
 						return false;
 					}
+					
+					// if (integerRange.length > 19)
+					// {
+					// 	JsonOperationResult.WholeNumberOverflow(_index, out *Result.GetUnsafePtrWithoutChecks());
+					// 	return false;
+					// }
 
 					min = negative
-						? -NumberParsingUtils.ParseInt64(DataPtr, integerRange)
-						: NumberParsingUtils.ParseInt64(DataPtr, integerRange);
+						? -Int64Parser.ParseDigits(DataPtr + integerRange.start, integerRange.length)
+						: Int64Parser.ParseDigits(DataPtr + integerRange.start, integerRange.length);
+					
+					// min = negative
+					// 	? -NumberParsingUtils.ParseInt64(DataPtr, integerRange)
+					// 	: NumberParsingUtils.ParseInt64(DataPtr, integerRange);
 					options |= JsonNumberOptions.MinBound;
 				}
 				else if (c == MaxMagic)
@@ -823,19 +835,33 @@ namespace Saesentsessis.Json.Schema.Jobs
 					if (_index >= Length)
 						break;
 				
-					if (NumberParsingUtils.ParseWholeNumber(DataPtr, Length, ref _index,
-						    ref *Result.GetUnsafePtrWithoutChecks(), out var integerRange) == false)
-						return false;
-
-					if (integerRange.length > 19)
+					var digitCount = Int64Parser.GetNumberLength(DataPtr + _index, Length, negative);
+					var integerRange = new RangeInt(_index, digitCount);
+					_index += digitCount;
+					
+					if (digitCount == 0)
 					{
-						JsonOperationResult.WholeNumberOverflow(_index, out *Result.GetUnsafePtrWithoutChecks());
+						JsonOperationResult.InvalidNumberDeclaration(_index, out *Result.GetUnsafePtrWithoutChecks());
 						return false;
 					}
+					
+					// if (NumberParsingUtils.ParseWholeNumber(DataPtr, Length, ref _index,
+					// 	    ref *Result.GetUnsafePtrWithoutChecks(), out var integerRange) == false)
+					// 	return false;
+
+					// if (integerRange.length > 19)
+					// {
+					// 	JsonOperationResult.WholeNumberOverflow(_index, out *Result.GetUnsafePtrWithoutChecks());
+					// 	return false;
+					// }
 
 					max = negative
-						? -NumberParsingUtils.ParseInt64(DataPtr, integerRange)
-						: NumberParsingUtils.ParseInt64(DataPtr, integerRange);
+						? -Int64Parser.ParseDigits(DataPtr + integerRange.start, integerRange.length)
+						: Int64Parser.ParseDigits(DataPtr + integerRange.start, integerRange.length);
+					
+					// max = negative
+					// 	? -NumberParsingUtils.ParseInt64(DataPtr, integerRange)
+					// 	: NumberParsingUtils.ParseInt64(DataPtr, integerRange);
 					options |= JsonNumberOptions.MaxBound;
 				}
 				else
@@ -894,7 +920,7 @@ namespace Saesentsessis.Json.Schema.Jobs
 			// Perfectly valid string declaration
 			if (_index >= Length || DataPtr[_index] != '(')
 			{
-				nodeIndex = GetOrAddNode(RuntimeJsonSchemaNode.CreateString(false));
+				nodeIndex = GetOrAddNode(RuntimeJsonSchemaNode.CreateString(0, 0, 0));
 				return true;
 			}
 			
@@ -954,7 +980,7 @@ namespace Saesentsessis.Json.Schema.Jobs
 			// Consume closing bracket
 			_index++;
 			
-			nodeIndex = GetOrAddNode(RuntimeJsonSchemaNode.CreateString(canBeEmpty));
+			nodeIndex = GetOrAddNode(RuntimeJsonSchemaNode.CreateString(JsonStringOptions.CanBeEmpty, 0, 0));
 			return true;
 		}
 		

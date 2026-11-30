@@ -1,205 +1,121 @@
-# [Unity Package Template](https://github.com/Saesentsessis/Unity-Package-Template)
+<div align="center">
+    <h1>Unity Validator for JSON</h1>
 
-Unity Editor supports NPM-style packages through UPM (Unity Package Manager). Versioning and dependencies make packages far more flexible than classic plugins.
+[![OpenUPM](https://img.shields.io/npm/v/com.saesentsessis.uvjson?label=OpenUPM&registry_uri=https://package.openupm.com&labelColor=333A41 'OpenUPM package')](https://openupm.com/packages/com.saesentsessis.uvjson/)
+[![Unity Editor](https://img.shields.io/badge/Editor-X?style=flat&logo=unity&labelColor=333A41&color=2A2A2A 'Unity Editor supported')](https://unity.com/releases/editor/archive)
+[![Unity Runtime](https://img.shields.io/badge/Runtime-X?style=flat&logo=unity&labelColor=333A41&color=2A2A2A 'Unity Runtime supported')](https://unity.com/releases/editor/archive)
+[![Tests Passed](https://github.com/Saesentsessis/uvjson/actions/workflows/release.yml/badge.svg 'Tests Passed')](https://github.com/Saesentsessis/uvjson/actions/workflows/release.yml)<br/>
+[![Releases](https://img.shields.io/github/release/Saesentsessis/uvjson.svg)](https://github.com/Saesentsessis/uvjson/releases)
+[![Stars](https://img.shields.io/github/stars/Saesentsessis/uvjson 'Stars')](https://github.com/Saesentsessis/uvjson/stargazers)
+[![License](https://img.shields.io/github/license/Saesentsessis/uvjson?label=License&labelColor=333A41)](https://github.com/Saesentsessis/uvjson/blob/main/LICENSE)
 
-This template turns a fresh repository into a real Unity package: scaffold, multi-version tests, installer `.unitypackage`, GitHub Actions CI/CD, and OpenUPM-ready signed releases.
+</div>
 
-Based on [Ivan Murzak’s Unity-Package-Template](https://github.com/IvanMurzak/Unity-Package-Template). This fork is maintained by **Saesentsessis** under the MIT license.
+**UVJSON** is a performance-first, unity native, burst compiled JSON schema validator with
+custom, compact validation format.
 
-Template copyright on `LICENSE` is held by Saesentsessis. After you run `init.ps1`, set the package `author` in `package.json` to your own credentials.
+## The Problem & The Solution
 
-# Steps to make your package
+## Core Features
 
-### 1. Create a repository from this template
+## Quick Start
 
-Use GitHub **Use this template** on [Saesentsessis/Unity-Package-Template](https://github.com/Saesentsessis/Unity-Package-Template), or fork and clone as you prefer.
+## Usage Guide
 
-### 2. Clone your new repository
+### Custom JsonSchema format
 
-### 3. Initialize the project
+A package provides to the user with a custom JSON schema format, that represents a small
+subset of JSON features, including `number`, `decimal`, `string`, `null`, `bool`, `array []`,
+`object {}` types, with a few filtering options.
 
-Run the initialization script to rename the package and replace all placeholders. Package id and assembly root are chosen **per repository** — never bake product identity into the template itself.
+## Requirements
 
-```powershell
-./commands/init.ps1 `
-  -PackageId "com.company.package" `
-  -AssemblyName "MyPackage" `
-  -PackageName "My Package" `
-  -GitHubRepository "YourGitHubUsername/your-repo-name"
-```
+- Unity **2022.3** or newer
+- [`com.unity.collections`](https://docs.unity3d.com/Packages/com.unity.collections@latest) **2.1.4** or newer
+- [`com.unity.burst`](https://docs.unity3d.com/Packages/com.unity.burst@latest) **1.8.25** or newer
+- *optional* [`com.mackysoft.serializereference-extensions`](https://github.com/mackysoft/Unity-SerializeReferenceExtensions) **2.1.0** or newer
 
-| Parameter | Placeholder(s) | Purpose |
-|-----------|----------------|---------|
-| `PackageId` | `com.saesentsessis.uvjson`, `com.saesentsessis.uvjson` | UPM name (`package.json`), test manifests, release `.tgz` prefix, `Installer.PackageId` |
-| `AssemblyName` | `Saesentsessis.Json.Schema` | Asmdef names/filenames, C# namespaces, CI `buildMethod` |
-| `PackageName` | `Unity Validator for JSON` (+ installer variants) | Display / descriptive text and installer folder naming only |
+## Installation
 
-This script will:
-- Rename directories and files (including `Saesentsessis.Json.Schema.*.asmdef`).
-- Replace the placeholders above in file contents.
+### Method 1: OpenUPM (Recommended)
 
-### 4. Update `package.json`
-
-Open `uvjson/Assets/root/package.json` and update:
-- `description`
-- `author`
-- `keywords`
-- `unity` (minimum supported Unity version)
-
-### 5. Generate `.meta` files
-
-#### Using the script
-
-Open Unity projects so Unity generates `.meta` files.
-
-**On Mac and Linux**:
+You can install this package via the [OpenUPM](https://openupm.com/) CLI:
 
 ```bash
-./commands/open-all-projects-unix.sh
+openupm add com.saesentsessis.uvjson
 ```
 
-**On Windows**:
+Or manually add the scoped registry to your `Packages/manifest.json`:
 
-```powershell
-./commands/open-all-projects-windows.ps1
+```json
+{
+  "dependencies": {
+    "com.saesentsessis.uvjson": "0.1.0"
+  },
+  "scopedRegistries": [
+    {
+      "name": "OpenUPM",
+      "url": "https://package.openupm.com",
+      "scopes": [
+        "com.saesentsessis"
+      ]
+    }
+  ]
+}
 ```
 
-#### Or manually
+Optionally, you can install `com.mackysoft.serializereference-extensions` if you want inspector
+side schema editor (can be imported from `Samples` inside Package Manager).
 
-- Open Unity Hub.
-- Add the `Installer` folder as a project.
-- Add the `uvjson` folder as a project.
-- Open both projects in the Unity Editor to generate `.meta` files.
-
-### 6. Add files under `uvjson/Assets/root`
-
-See [Unity package layout guidelines](https://docs.unity3d.com/Manual/cus-layout.html):
-
-```text
-  <root>
-  ├── package.json
-  ├── README.md
-  ├── CHANGELOG.md
-  ├── LICENSE.md
-  ├── Third Party Notices.md
-  ├── Editor
-  │   ├── [company-name].[package-name].Editor.asmdef
-  │   └── EditorExample.cs
-  ├── Runtime
-  │   ├── [company-name].[package-name].asmdef
-  │   └── RuntimeExample.cs
-  ├── Tests
-  │   ├── Editor
-  │   │   ├── [company-name].[package-name].Editor.Tests.asmdef
-  │   │   └── EditorExampleTest.cs
-  │   └── Runtime
-  │        ├── [company-name].[package-name].Tests.asmdef
-  │        └── RuntimeExampleTest.cs
-  ├── Samples~
-  │        ├── SampleFolder1
-  │        ├── SampleFolder2
-  │        └── ...
-  └── Documentation~
-       └── [package-name].md
+```json
+{
+  "dependencies": {
+     "com.saesentsessis.uvjson": "0.1.0",
+     "com.mackysoft.serializereference-extensions": "2.1.0"
+  },
+  "scopedRegistries": [
+    {
+      "name": "OpenUPM",
+      "url": "https://package.openupm.com",
+      "scopes": [
+         "com.saesentsessis", 
+         "com.mackysoft"
+      ]
+    }
+  ]
+}
 ```
 
-# Optional steps
+### Method 2: Unity package installer
 
-### 1. Version management
+1. Download the latest `.unitypackage` from [GitHub Releases page](https://github.com/Saesentsessis/uvjson/releases).
+    - _Direct Link:_ [Unity-Validator-for-JSON-Installer.unitypackage](https://github.com/Saesentsessis/uvjson/releases/download/0.1.0/Unity-Validator-for-JSON-Installer.unitypackage)
+2. Import the downloaded package into your Unity project.
+3. The installer will automatically configure OpenUPM in your `manifest.json` file and install the package dependencies.
 
-To update the package version across all files (`package.json`, `Installer.cs`, etc.):
+### Method 3: Install via Git URL
 
-```powershell
-.\commands\bump-version.ps1 -NewVersion "1.0.1"
+In Unity, open *Window > Package Manager*, choose *+ > Add package from git URL...* and enter:
+
+```
+https://github.com/Saesentsessis/uvjson.git?path=/uvjson/Assets/root
 ```
 
-### 2. Setup CI/CD
+Append `#<tag>` (for example `#0.1.0`) to pin a release. `com.unity.burst` and `com.unity.collections`
+are resolved from the Unity registry.
 
-Workflows ship as opt-in samples. The reusable job is already active at [`.github/workflows/test_unity_plugin.yml`](.github/workflows/test_unity_plugin.yml).
+## ToDo List
 
-CI uses **GameCI** (`unity-test-runner@v4`, `unity-builder@v5`), a pinned disk-cleanup action, and a matrix covering:
+- [ ] Stack based json parser instead of recursive one.
+- [ ] Rewrite Json parser from per-char to a block-scan based one.
+- [ ] Rewrite decimal number parsing into a vectorized form.
+- [ ] Full test coverage over the json validation and json schema validator.
+- [ ] Full test coverage over the number parsing and validation.
+- [ ] Schema generation from plain C# classes.
+- [ ] Burst compiled function API for validation.
+- [ ] Batched jobs and burst compiled function API for validation.
+- [ ] Reduce native allocation count on schema validation.
 
-| Unity version   | Test modes                          | Platforms (Linux images)   |
-|-----------------|-------------------------------------|----------------------------|
-| `2022.3.62f3`   | editmode, playmode, standalone      | `base`, `windows-mono`     |
-| `2023.2.22f1`   | editmode, playmode, standalone      | `base`, `windows-mono`     |
-| `6000.3.1f1`    | editmode, playmode, standalone      | `base`, `windows-mono`     |
+## License
 
-The release pipeline also builds the installer `.unitypackage`, signs a UPM `.tgz` (hard gate), and publishes a GitHub Release with both assets.
-
-PR workflows use the `pull_request` event (not `pull_request_target`), so secrets are only available to trusted workflow runs from the repository.
-
-1. **Configure GitHub Secrets**
-
-   Go to `Settings` > `Secrets and variables` > `Actions` > `New repository secret` and add:
-   - `UNITY_EMAIL`: Your Unity account email.
-   - `UNITY_PASSWORD`: Your Unity account password.
-   - `UNITY_LICENSE`: Content of your `Unity_lic.ulf` file.
-     - Windows: `C:/ProgramData/Unity/Unity_lic.ulf`
-     - Mac: `/Library/Application Support/Unity/Unity_lic.ulf`
-     - Linux: `~/.local/share/unity3d/Unity/Unity_lic.ulf`
-
-   **Package signing secrets (Unity 6.3+ signed packages)**
-
-   Starting with Unity 6.3, Package Manager warns about unsigned packages. The release workflow signs your package via Unity's UPM CLI, and **signing is a hard gate** — if these secrets are missing or misconfigured, the release fails and no GitHub Release is created. Add three more repository secrets:
-
-   - `UPM_ORG_ID` — your Unity **organization ID**.
-   - `UPM_SERVICE_ACCOUNT_KEY_ID` — a Unity Cloud **service-account key ID**.
-   - `UPM_SERVICE_ACCOUNT_KEY_SECRET` — the matching **service-account key secret** (shown only once).
-
-   How to obtain them (in the [Unity Cloud Dashboard](https://cloud.unity.com/)):
-
-   1. Pick the **organization** that will own/sign your package (Unity Cloud → Organizations → note its **Organization ID** → that's `UPM_ORG_ID`).
-   2. **Administration → Service Accounts → Create service account.** In its **Keys** section, **Create key** → record the **Key ID** (`UPM_SERVICE_ACCOUNT_KEY_ID`) and **Secret key** (`UPM_SERVICE_ACCOUNT_KEY_SECRET`) — the secret is shown only once.
-   3. Give the service account the **"Package Manager Package Signer"** role for that organization.
-
-   **Critical — three things must line up, or signing fails with "User does not have permission to sign package … with the provided credentials and organization":**
-
-   - The **service account must belong to the same organization** as `UPM_ORG_ID`.
-   - That **organization must be authorized to sign your package's namespace** (the reverse-domain name in `package.json`, e.g. `com.company.package`).
-   - A brand-new org won't be authorized for a namespace until it **claims** it. To claim it, do a **one-time interactive sign in the Unity Editor**: Package Manager → select your package → Export → in the **Authoring Org** dropdown pick that organization → sign. After that one interactive sign, the CI service account can sign the same package automatically.
-
-   > Tip: the Unity UPM CLI can only *sign* a namespace the org already owns — it cannot *claim* one. The interactive Editor sign above is the only way to establish the association.
-
-   See [`docs/openupm-signing.md`](docs/openupm-signing.md) for the full setup, verification, and troubleshooting guide.
-
-2. **Enable workflows**
-
-   Rename the sample workflow files to enable them:
-   - `.github/workflows/release.yml-sample` → `.github/workflows/release.yml`
-   - `.github/workflows/test_pull_request.yml-sample` → `.github/workflows/test_pull_request.yml`
-
-3. **Adjust Unity versions (if needed)**
-
-   Edit the matrices in both enabled `.yml` files if your support matrix differs from the defaults above.
-
-4. **Automatic deployment**
-
-   The release workflow runs on push to `main` when `package.json` version does not already have a matching Git tag. It tests across the full matrix, exports the installer, signs the UPM package, then creates the GitHub Release atomically.
-
-# Final polishing
-
-- Replace this repository `README.md` with information about your package.
-- Copy the package-facing `README.md` into `uvjson/Assets/root` as well (a stub is provided there for you to edit).
-
-> Everything outside of the `root` folder is not included in the distributed UPM package. It can still be used for testing or documenting the repository.
-
-### 1. Deploy to any registry you like
-
-- [Deploy to OpenUPM](docs/Deploy-OpenUPM.md) (recommended)
-- [Deploy using GitHub](docs/Deploy-GitHub.md)
-- [Deploy to npmjs.com](docs/Deploy-npmjs.md)
-
-### 2. Install your package into a Unity project
-
-When your package is distributed, install it into **another** Unity project (not this template’s test project).
-
-- [Install OpenUPM-CLI](https://github.com/openupm/openupm-cli#installation)
-- Open a command line at the root of the Unity project (the folder that contains `Assets`)
-- Run:
-
-  ```bash
-  openupm add com.saesentsessis.uvjson
-  ```
-
-  (After `init.ps1`, replace with your real package name / id as documented by OpenUPM.)
+Licensed under the [MIT License](./LICENSE).

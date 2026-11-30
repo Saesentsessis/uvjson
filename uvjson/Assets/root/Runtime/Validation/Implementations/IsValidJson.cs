@@ -1,5 +1,4 @@
 ﻿using System;
-using Saesentsessis.Json.Schema;
 using Saesentsessis.Json.Schema.Jobs;
 using Unity.Collections;
 using Unity.Jobs;
@@ -25,15 +24,17 @@ namespace Saesentsessis.Json.Schema.Validation.Implementations
 		public unsafe bool Process(ReadOnlySpan<char> data, out JsonOperationResult result)
 		{
 			using var resultReference = new NativeReference<JsonOperationResult>(Allocator.TempJob);
+			using var context = new JsonValidationContext(JsonValidationContext.DefaultMaxDepth, Allocator.TempJob);
 
 			fixed (char* dataPtr = data)
 			{
-				var job = new ValidateJsonJob
+				var job = new ValidateJsonUtf16Job
 				{
 					DataPtr = dataPtr,
 					Length = data.Length,
 					Result = resultReference,
-					CanBeEmpty = allowEmpty
+					CanBeEmpty = allowEmpty,
+					Context = context
 				};
 				
 				job.RunByRef();
