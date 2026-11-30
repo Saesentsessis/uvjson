@@ -1,6 +1,7 @@
 {
   "dependencies": {
     "com.saesentsessis.uvjson": "file:./../../../uvjson/Assets/root",
+    "com.mackysoft.serializereference-extensions": "2.1.0",
     "com.unity.feature.development": "1.0.1",
     "com.unity.ide.visualstudio": "2.0.25",
     "com.unity.test-framework": "1.6.0",
@@ -43,10 +44,11 @@
       "name": "package.openupm.com",
       "url": "https://package.openupm.com",
       "scopes": [
-        "com.ivanmurzak",
-        "extensions.unity",
-        "org.nuget"
+        "com.mackysoft"
       ]
     }
+  ],
+  "testables": [
+    "com.saesentsessis.uvjson"
   ]
 }

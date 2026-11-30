@@ -76,3 +76,7 @@ crashlytics-build.properties
 
 # Claude
 .claude
+# Per-user Editor state and IDE settings
+/[Uu]ser[Ss]ettings/
+/.idea/
+*.sln.DotSettings.user

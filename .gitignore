@@ -1,2 +1,11 @@
 # Claude
 .claude
+
+# Unity Library folder at the repository root (not a Unity project: a Unity started from here leaves its Burst cache)
+/[Ll]ibrary/
+
+# Burst compiler caches anywhere (a Burst compiler run by hand writes Library/BurstCache into its current directory)
+**/[Ll]ibrary/[Bb]urst[Cc]ache/
+
+# Third-party test data (conformance corpora), kept out of the repository and the package
+/[Ee]xternal/

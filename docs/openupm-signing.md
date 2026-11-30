@@ -1,12 +1,5 @@
 # OpenUPM Package Signing
 
-> **Template note:** This is a template document. Replace `com.saesentsessis.uvjson` /
-> `com.saesentsessis.uvjson` (UPM reverse-domain id, e.g. `com.company.package`) and
-> `YOUR_GITHUB_USERNAME/YOUR_REPO` (your `owner/repo` slug) with your real values when you
-> adopt this package as a real one. Assembly/namespace identity uses a separate
-> `Saesentsessis.Json.Schema` token (see `commands/init.ps1 -AssemblyName`); signing and OpenUPM
-> asset names always follow the UPM package id, not the assembly root.
-
 Unity 6.3 introduced a package-signature check that surfaces a trust warning for
 unsigned UPM packages installed from third-party registries (including OpenUPM).
 This document describes how a package built from this template signs its
@@ -92,9 +85,9 @@ In this repo's Settings → Secrets and variables → Actions, add:
 CLI equivalent:
 
 ```bash
-gh secret set UPM_SERVICE_ACCOUNT_KEY_ID     --repo YOUR_GITHUB_USERNAME/YOUR_REPO
-gh secret set UPM_SERVICE_ACCOUNT_KEY_SECRET --repo YOUR_GITHUB_USERNAME/YOUR_REPO
-gh secret set UPM_ORG_ID                     --repo YOUR_GITHUB_USERNAME/YOUR_REPO
+gh secret set UPM_SERVICE_ACCOUNT_KEY_ID     --repo Saesentsessis/uvjson
+gh secret set UPM_SERVICE_ACCOUNT_KEY_SECRET --repo Saesentsessis/uvjson
+gh secret set UPM_ORG_ID                     --repo Saesentsessis/uvjson
 ```
 
 ### 3. Make sure the org is authorized to sign your namespace
@@ -165,7 +158,7 @@ After the next release ships:
 
    ```bash
    curl -fsSL -o package.tgz \
-     https://github.com/YOUR_GITHUB_USERNAME/YOUR_REPO/releases/download/<version>/com.saesentsessis.uvjson-<version>.tgz
+     https://github.com/Saesentsessis/uvjson/releases/download/<version>/com.saesentsessis.uvjson-<version>.tgz
    tar -tzf package.tgz | grep '\.attestation\.p7m$'
    # expected: package/.attestation.p7m
    ```

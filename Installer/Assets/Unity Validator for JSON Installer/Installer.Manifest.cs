@@ -32,12 +32,7 @@ namespace Saesentsessis.Json.Schema.Installer
         public const string RegistryName = "package.openupm.com";
         public const string RegistryUrl = "https://package.openupm.com";
         public static readonly string[] PackageIds = new string[] {
-            "com.ivanmurzak",            // Common OpenUPM scope
-            "extensions.unity",          // Common OpenUPM scope (legacy)
-            "org.nuget.com.ivanmurzak",  // Common NuGet-for-Unity scope
-            "org.nuget.microsoft",       // Microsoft NuGet packages
-            "org.nuget.system",          // Microsoft NuGet packages
-            "org.nuget.r3"               // R3 package NuGet package
+            "com.saesentsessis"          // OpenUPM scope of com.saesentsessis.uvjson
         };
 
         /// <summary>

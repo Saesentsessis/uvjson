@@ -1,24 +1,30 @@
 # Unity Validator for JSON Installer
 
-Editor scripts for this template’s `.unitypackage` installer. At install time they can add OpenUPM scoped registries and the package dependency to the host project’s `manifest.json`.
+Editor scripts packed into `Unity-Validator-for-JSON-Installer.unitypackage`. When the package is imported into a
+project, `Installer` (`[InitializeOnLoad]`) edits that project's `Packages/manifest.json`:
 
-This file lives under the Installer Unity project, **not** inside the UPM package root (`uvjson/Assets/root`).
+- adds the OpenUPM scoped registry (`package.openupm.com`) with the `com.saesentsessis` scope;
+- adds the dependency `com.saesentsessis.uvjson` at `Installer.Version`, upgrading an older version but never
+  downgrading a newer one.
 
-## Template usage
+This folder lives in the `Installer` Unity project, **not** in the UPM package (`uvjson/Assets/root`). The
+`IVAN_MURZAK_INSTALLER_PROJECT` define (set in this project's Player Settings) keeps the installer from editing this
+project's own manifest.
 
-Follow the main guide: [Unity Package Template README](https://github.com/Saesentsessis/Unity-Package-Template/blob/main/README.md).
+## Version
 
-Per-repository setup:
-
-```powershell
-./commands/init.ps1 -PackageId "com.company.package" -AssemblyName "MyPackage" -PackageName "My Package" -GitHubRepository "YourGitHubUsername/your-repo-name"
-```
-
-Manual rename reference (if needed): [docs/Manual-Package-Rename.md](../../../docs/Manual-Package-Rename.md)
+`Installer.Version` is updated together with `package.json` by `commands/bump-version.ps1`.
 
 ## CI export
 
-Release CI calls `Saesentsessis.Json.Schema.Installer.PackageExporter.ExportPackage` via GameCI `unity-builder@v5` to produce `Unity-Validator-for-JSON-Installer.unitypackage`.
+Release CI calls `Saesentsessis.Json.Schema.Installer.PackageExporter.ExportPackage` via GameCI `unity-builder` to
+produce `build/Unity-Validator-for-JSON-Installer.unitypackage`.
+
+## Tests
+
+`Tests/ManifestInstallerTests.cs` runs `AddScopedRegistryIfNeeded` on every manifest in `Tests/Files/` and compares
+the result with `Tests/Files/Correct/correct_manifest.json`. `Tests/VersionComparisonTests.cs` covers the
+upgrade-only version check.
 
 ## Deploy docs
 
@@ -27,4 +33,5 @@ Release CI calls `Saesentsessis.Json.Schema.Installer.PackageExporter.ExportPack
 - [Deploy to npmjs.com](../../../docs/Deploy-npmjs.md)
 - [OpenUPM signing](../../../docs/openupm-signing.md)
 
-Based on [Ivan Murzak’s Unity-Package-Template](https://github.com/IvanMurzak/Unity-Package-Template). Maintained by Saesentsessis under MIT.
+Based on [Ivan Murzak’s Unity-Package-Template](https://github.com/IvanMurzak/Unity-Package-Template). Maintained by
+Saesentsessis under MIT.
