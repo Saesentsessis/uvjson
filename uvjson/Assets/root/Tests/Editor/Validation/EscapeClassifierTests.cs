@@ -8,8 +8,8 @@ using Unity.Jobs;
 namespace Saesentsessis.Tests.Editor.Json.Schema
 {
 	/// <summary>
-	/// <see cref="EscapeClassifier"/> (step 4g) against a byte-by-byte reference, per instruction set (step 4h): AVX2
-	/// and SSE2 under Burst, the loop under Burst and as managed code; UTF-16 through its dispatch (AVX2 narrowing
+	/// <see cref="EscapeClassifier"/> (step 4g) against a byte-by-byte reference, per instruction set (step 4h): AVX2,
+	/// SSSE3 and SSE2 under Burst, the loop under Burst and as managed code; UTF-16 through its dispatch (AVX2 narrowing
 	/// under Burst, the clamping loop as managed code).
 	/// </summary>
 	public unsafe class EscapeClassifierTests
@@ -20,6 +20,7 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 		{
 			Utf8Dispatch,
 			Utf8Avx2,
+			Utf8Ssse3,
 			Utf8Sse2,
 			Utf8Scalar,
 			Utf16Dispatch
@@ -176,6 +177,9 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 					{
 						case Path.Utf8Avx2:
 							supported = EscapeClassifier.ClassifyUtf8Avx2(Data + block * 64, out masks);
+							break;
+						case Path.Utf8Ssse3:
+							supported = EscapeClassifier.ClassifyUtf8Ssse3(Data + block * 64, out masks);
 							break;
 						case Path.Utf8Sse2:
 							supported = EscapeClassifier.ClassifyUtf8Sse2(Data + block * 64, out masks);

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Hardware-counter sampling for the uvjson benchmarks: every Nth event interrupts and records the instruction pointer -->
+<WindowsPerformanceRecorder Version="1.0" Author="uvjson" Comments="PMC sampling of the headless benchmark">
+  <Profiles>
+    <SystemCollector Id="uvjson.SystemCollector" Name="NT Kernel Logger">
+      <BufferSize Value="1024"/>
+      <Buffers Value="512"/>
+    </SystemCollector>
+    <SystemProvider Id="uvjson.SystemProvider">
+      <Keywords>
+        <Keyword Value="ProcessThread"/>
+        <Keyword Value="Loader"/>
+        <Keyword Value="PmcProfile"/>
+      </Keywords>
+    </SystemProvider>
+    <HardwareCounter Id="uvjson.Counters">
+      <SampledCounters>
+        <SampledCounter Value="UnhaltedCoreCycles" Interval="100003"/>
+        <SampledCounter Value="InstructionRetired" Interval="100003"/>
+        <SampledCounter Value="BranchMispredictsRetired" Interval="4099"/>
+        <SampledCounter Value="LLCMisses" Interval="4099"/>
+      </SampledCounters>
+    </HardwareCounter>
+    <Profile Id="uvjson.Verbose.File" Name="uvjson" Description="uvjson PMC sampling" LoggingMode="File" DetailLevel="Verbose">
+      <Collectors>
+        <SystemCollectorId Value="uvjson.SystemCollector">
+          <SystemProviderId Value="uvjson.SystemProvider"/>
+          <HardwareCounterId Value="uvjson.Counters"/>
+        </SystemCollectorId>
+      </Collectors>
+    </Profile>
+  </Profiles>
+</WindowsPerformanceRecorder>

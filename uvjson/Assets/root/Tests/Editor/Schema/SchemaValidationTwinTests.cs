@@ -46,6 +46,18 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 			yield return Case("#decimal(min: -1.5, max: 2.5)", "2.6", false);
 			yield return Case("#decimal(min: -1.5, max: 2.5)", "-15e-1", true);
 			yield return Case("#decimal(min: -1.5, max: 2.5)", "-1.6", false);
+			// Scaling by exact powers of ten up to 1e22, math.pow beyond; zero stays zero (0e999 was 0 * infinity, a
+			// NaN that passed every bound)
+			yield return Case("#decimal(min: 1)", "0e999", false);
+			yield return Case("#decimal(min: -1, max: 1)", "0e999", true);
+			yield return Case("#decimal(min: -1, max: 1)", "-0.0e-999", true);
+			yield return Case("#decimal(min: 1e-22, max: 1e-21)", "5e-22", true);
+			yield return Case("#decimal(min: 1e-22, max: 1e-21)", "2e-21", false);
+			yield return Case("#decimal(min: 1e21, max: 1e22)", "0.5e22", true);
+			yield return Case("#decimal(min: 1e21, max: 1e22)", "2e22", false);
+			yield return Case("#decimal(max: 1e300)", "2e300", false);
+			yield return Case("#decimal(min: 1e-300)", "5e-301", false);
+			yield return Case("#decimal(min: 0.25, max: 0.75)", "0.333333333333333", true);
 			yield return Case("#decimal", "1.", false);
 			yield return Case("#decimal", "1e", false);
 

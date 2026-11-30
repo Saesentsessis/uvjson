@@ -247,7 +247,7 @@ namespace Saesentsessis.Json.Schema.Utils
 
 			// Final exponent calculation
 			if (decimalExponent != 0)
-				accumulator *= math.pow(10.0, decimalExponent);
+				accumulator = ScaleByPowerOfTen(accumulator, decimalExponent);
 
 			return accumulator;
 		}
@@ -299,10 +299,43 @@ namespace Saesentsessis.Json.Schema.Utils
 
 			// Final exponent calculation
 			if (decimalExponent != 0)
-				accumulator *= math.pow(10.0, decimalExponent);
+				accumulator = ScaleByPowerOfTen(accumulator, decimalExponent);
 
 			return accumulator;
 		}
+
+		// Every power of ten up to 1e22 is exact in a double (5^22 < 2^53)
+		private static readonly double[] ExactPowersOfTen =
+		{
+			1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11,
+			1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22
+		};
+
+		/// <summary>
+		/// <paramref name="value"/> × 10^<paramref name="exponent"/>. Up to 22 either way it's one correctly rounded
+		/// multiplication or division by an exact power; beyond that, <c>math.pow</c> (out of line).
+		/// </summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		internal static double ScaleByPowerOfTen(double value, int exponent)
+		{
+			// Zero stays zero: 0 × pow(10, 400) is 0 × infinity, a NaN that passes every bound comparison
+			if (value == 0.0)
+				return 0.0;
+
+			if (exponent >= 0)
+			{
+				if (exponent <= 22)
+					return value * ExactPowersOfTen[exponent];
+			}
+			else if (exponent >= -22)
+				return value / ExactPowersOfTen[-exponent];
+
+			return ScaleByPowerOfTenSlow(value, exponent);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		private static double ScaleByPowerOfTenSlow(double value, int exponent)
+			=> value * math.pow(10.0, exponent);
 
 		#endregion
 	}

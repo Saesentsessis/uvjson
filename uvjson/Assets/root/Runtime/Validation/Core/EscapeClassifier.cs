@@ -7,7 +7,9 @@ namespace Saesentsessis.Json.Schema.Validation.Core
 {
 	/// <summary>
 	/// The <see cref="JsonEscapeMasks"/> of a 64-byte block (UTF-16 narrows to bytes first, as for the character
-	/// classes). AVX2 and SSE2 compare the bytes; elsewhere a plain loop does: correct, not tuned.
+	/// classes). AVX2 and SSSE3 look every byte up in two nibble tables (<see cref="LowNibbleClasses"/>,
+	/// <see cref="HighNibbleClasses"/>) and read all four masks off one result; SSE2 compares the bytes; elsewhere a
+	/// plain loop does: correct, not tuned.
 	/// </summary>
 	internal static unsafe class EscapeClassifier
 	{
@@ -18,6 +20,9 @@ namespace Saesentsessis.Json.Schema.Validation.Core
 		{
 			if (X86.Avx2.IsAvx2Supported)
 				Avx2(MemoryUtils.Load256(block), MemoryUtils.Load256(block + 32), out masks);
+			else if (X86.Ssse3.IsSsse3Supported)
+				Ssse3(MemoryUtils.Load128(block), MemoryUtils.Load128(block + 16), MemoryUtils.Load128(block + 32),
+					MemoryUtils.Load128(block + 48), out masks);
 			else if (X86.Sse2.IsSse2Supported)
 				Sse2(MemoryUtils.Load128(block), MemoryUtils.Load128(block + 16), MemoryUtils.Load128(block + 32),
 					MemoryUtils.Load128(block + 48), out masks);
@@ -32,6 +37,20 @@ namespace Saesentsessis.Json.Schema.Validation.Core
 			if (X86.Avx2.IsAvx2Supported)
 			{
 				Avx2(MemoryUtils.Load256(block), MemoryUtils.Load256(block + 32), out masks);
+				return true;
+			}
+
+			masks = default;
+			return false;
+		}
+
+		/// <summary>The SSSE3 path alone, for the tests: false where SSSE3 is unavailable.</summary>
+		internal static bool ClassifyUtf8Ssse3(byte* block, out JsonEscapeMasks masks)
+		{
+			if (X86.Ssse3.IsSsse3Supported)
+			{
+				Ssse3(MemoryUtils.Load128(block), MemoryUtils.Load128(block + 16), MemoryUtils.Load128(block + 32),
+					MemoryUtils.Load128(block + 48), out masks);
 				return true;
 			}
 
@@ -87,10 +106,38 @@ namespace Saesentsessis.Json.Schema.Validation.Core
 		{
 			if (X86.Avx2.IsAvx2Supported)
 			{
-				masks.Simple = Avx2Mask(Avx2Simple(low), Avx2Simple(high));
-				masks.Unicode = Avx2Mask(Avx2Equals(low, 'u'), Avx2Equals(high, 'u'));
-				masks.Hex = Avx2Mask(Avx2Hex(low), Avx2Hex(high));
-				masks.D = Avx2Mask(Avx2Equals(Avx2Fold(low), 'd'), Avx2Equals(Avx2Fold(high), 'd'));
+				var lowClasses = Avx2Classes(low);
+				var highClasses = Avx2Classes(high);
+
+				masks.Simple = ~Avx2Mask(Avx2NoneOf(lowClasses, SimpleBits), Avx2NoneOf(highClasses, SimpleBits));
+				masks.Hex = ~Avx2Mask(Avx2NoneOf(lowClasses, HexBits), Avx2NoneOf(highClasses, HexBits));
+
+				// The unicode bit (0x10) shifted into each byte's top bit; the d bit (0x80) is the top bit already
+				masks.Unicode = Avx2Mask(X86.Avx2.mm256_slli_epi16(lowClasses, 3), X86.Avx2.mm256_slli_epi16(highClasses, 3));
+				masks.D = Avx2Mask(lowClasses, highClasses);
+				return;
+			}
+
+			masks = default;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		private static void Ssse3(v128 b0, v128 b1, v128 b2, v128 b3, out JsonEscapeMasks masks)
+		{
+			if (X86.Ssse3.IsSsse3Supported)
+			{
+				var c0 = Ssse3Classes(b0);
+				var c1 = Ssse3Classes(b1);
+				var c2 = Ssse3Classes(b2);
+				var c3 = Ssse3Classes(b3);
+
+				masks.Simple = ~Sse2Mask(Ssse3NoneOf(c0, SimpleBits), Ssse3NoneOf(c1, SimpleBits),
+					Ssse3NoneOf(c2, SimpleBits), Ssse3NoneOf(c3, SimpleBits));
+				masks.Hex = ~Sse2Mask(Ssse3NoneOf(c0, HexBits), Ssse3NoneOf(c1, HexBits), Ssse3NoneOf(c2, HexBits),
+					Ssse3NoneOf(c3, HexBits));
+				masks.Unicode = Sse2Mask(X86.Sse2.slli_epi16(c0, 3), X86.Sse2.slli_epi16(c1, 3), X86.Sse2.slli_epi16(c2, 3),
+					X86.Sse2.slli_epi16(c3, 3));
+				masks.D = Sse2Mask(c0, c1, c2, c3);
 				return;
 			}
 
@@ -140,40 +187,29 @@ namespace Saesentsessis.Json.Schema.Validation.Core
 
 		// Every helper repeats its instruction-set guard (BC1200, see Utf8CharacterClassifier)
 
+		// Each byte's classes: the low-nibble entry AND the high-nibble entry (bytes from 0x80 give 0: the high-nibble
+		// entries 8-F are 0)
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		private static v256 Avx2Equals(v256 bytes, char c) =>
-			X86.Avx2.IsAvx2Supported ? X86.Avx2.mm256_cmpeq_epi8(bytes, X86.Avx.mm256_set1_epi8((byte)c)) : default;
-
-		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		private static v256 Avx2Fold(v256 bytes) =>
-			X86.Avx2.IsAvx2Supported ? X86.Avx2.mm256_or_si256(bytes, X86.Avx.mm256_set1_epi8(0x20)) : default;
-
-		// Bytes from `first` up to `first + count`: x - first, unsigned, is at most count
-		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		private static v256 Avx2InRange(v256 bytes, byte first, byte count)
+		private static v256 Avx2Classes(v256 bytes)
 		{
 			if (X86.Avx2.IsAvx2Supported == false)
 				return default;
 
-			var offset = X86.Avx2.mm256_sub_epi8(bytes, X86.Avx.mm256_set1_epi8(first));
+			var nibble = X86.Avx.mm256_set1_epi8(0x0F);
+			var low = X86.Avx2.mm256_shuffle_epi8(new v256(LowNibbleClasses, LowNibbleClasses),
+				X86.Avx2.mm256_and_si256(bytes, nibble));
+			var high = X86.Avx2.mm256_shuffle_epi8(new v256(HighNibbleClasses, HighNibbleClasses),
+				X86.Avx2.mm256_and_si256(X86.Avx2.mm256_srli_epi16(bytes, 4), nibble));
 
-			return X86.Avx2.mm256_cmpeq_epi8(X86.Avx2.mm256_min_epu8(offset, X86.Avx.mm256_set1_epi8(count)), offset);
+			return X86.Avx2.mm256_and_si256(low, high);
 		}
 
+		// 0xFF where a byte has none of the class bits
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		private static v256 Avx2Simple(v256 bytes) =>
-			X86.Avx2.IsAvx2Supported == false ? default : X86.Avx2.mm256_or_si256(
-				X86.Avx2.mm256_or_si256(
-					X86.Avx2.mm256_or_si256(Avx2Equals(bytes, '"'), Avx2Equals(bytes, '\\')),
-					X86.Avx2.mm256_or_si256(Avx2Equals(bytes, '/'), Avx2Equals(bytes, 'b'))),
-				X86.Avx2.mm256_or_si256(
-					X86.Avx2.mm256_or_si256(Avx2Equals(bytes, 'f'), Avx2Equals(bytes, 'n')),
-					X86.Avx2.mm256_or_si256(Avx2Equals(bytes, 'r'), Avx2Equals(bytes, 't'))));
-
-		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		private static v256 Avx2Hex(v256 bytes) =>
+		private static v256 Avx2NoneOf(v256 classes, byte bits) =>
 			X86.Avx2.IsAvx2Supported
-				? X86.Avx2.mm256_or_si256(Avx2InRange(bytes, (byte)'0', 9), Avx2InRange(Avx2Fold(bytes), (byte)'a', 5))
+				? X86.Avx2.mm256_cmpeq_epi8(X86.Avx2.mm256_and_si256(classes, X86.Avx.mm256_set1_epi8(bits)),
+					X86.Avx.mm256_setzero_si256())
 				: default;
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -181,6 +217,46 @@ namespace Saesentsessis.Json.Schema.Validation.Core
 			X86.Avx2.IsAvx2Supported
 				? (uint)X86.Avx2.mm256_movemask_epi8(low) | ((ulong)(uint)X86.Avx2.mm256_movemask_epi8(high) << 32)
 				: 0;
+
+		#endregion
+
+		#region SSSE3
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		private static v128 Ssse3Classes(v128 bytes)
+		{
+			if (X86.Ssse3.IsSsse3Supported == false)
+				return default;
+
+			var nibble = X86.Sse2.set1_epi8(0x0F);
+			var low = X86.Ssse3.shuffle_epi8(LowNibbleClasses, X86.Sse2.and_si128(bytes, nibble));
+			var high = X86.Ssse3.shuffle_epi8(HighNibbleClasses, X86.Sse2.and_si128(X86.Sse2.srli_epi16(bytes, 4), nibble));
+
+			return X86.Sse2.and_si128(low, high);
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		private static v128 Ssse3NoneOf(v128 classes, byte bits) =>
+			X86.Ssse3.IsSsse3Supported
+				? X86.Sse2.cmpeq_epi8(X86.Sse2.and_si128(classes, X86.Sse2.set1_epi8((sbyte)bits)), X86.Sse2.setzero_si128())
+				: default;
+
+		#endregion
+
+		#region Class tables
+
+		// A byte's classes are LowNibbleClasses[byte & 0xF] & HighNibbleClasses[byte >> 4]; each bit is a class that is
+		// a set of high nibbles times a set of low nibbles:
+		//   0x01 quote, slash (2 x 2, F)    0x02 backslash (5 x C)    0x04 b f n (6 x 2, 6, E)    0x08 r t (7 x 2, 4)
+		//   0x10 u (7 x 5)    0x20 0-9 (3 x 0-9)    0x40 A-F a-f (4, 6 x 1-6)    0x80 D d (4, 6 x 4)
+		private const byte SimpleBits = 0x0F;
+		private const byte HexBits = 0x60;
+
+		private static v128 LowNibbleClasses => new v128(
+			(byte)0x20, 0x60, 0x6D, 0x60, 0xE8, 0x70, 0x64, 0x20, 0x20, 0x20, 0x00, 0x00, 0x02, 0x00, 0x04, 0x01);
+
+		private static v128 HighNibbleClasses => new v128(
+			(byte)0x00, 0x00, 0x01, 0x20, 0xC0, 0x02, 0xC4, 0x18, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00);
 
 		#endregion
 

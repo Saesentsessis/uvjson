@@ -28,6 +28,13 @@ A package provides to the user with a custom JSON schema format, that represents
 subset of JSON features, including `number`, `decimal`, `string`, `null`, `bool`, `array []`,
 `object {}` types, with a few filtering options.
 
+### Optional: input prefetch
+
+Define `UNITY_BURST_EXPERIMENTAL_PREFETCH_INTRINSIC` in *Project Settings > Player > Scripting Define Symbols*
+to let validation prefetch its input 2 KB ahead. Burst keeps its prefetch intrinsic behind that define, so the
+package can't enable it on its own. On an i5-11400F (AVX2) it made structural validation of large inputs 2-5%
+faster and schema validation 0-3%; documents under 2 KB aren't affected.
+
 ## Requirements
 
 - Unity **2022.3** or newer

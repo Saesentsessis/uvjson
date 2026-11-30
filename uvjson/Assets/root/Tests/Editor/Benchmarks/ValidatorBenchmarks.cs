@@ -428,7 +428,7 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 
 		#region Inputs
 
-		private static (string schema, string json) BuildInput(string name)
+		internal static (string schema, string json) BuildInput(string name)
 		{
 			switch (name)
 			{

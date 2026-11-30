@@ -131,16 +131,36 @@ namespace Saesentsessis.Json.Schema.Validation.Core
 			var stream = this;
 			var output = window;
 
-			for (var blocks = 0; blocks < WindowBlocks || output == window; blocks++)
+			if (stream.NextBlock(out var position, out var structural, out var escapeFlags) == false)
 			{
-				if (stream.NextBlock(out var position, out var structural, out var escapeFlags) == false)
-					break;
+				this = stream;
+				return output;
+			}
+
+			var nextPosition = 0u;
+			var nextStructural = 0ul;
+			var nextFlags = 0ul;
+
+			// Pipelined by one block: the next block is classified and scanned before this one is flattened, so the
+			// two overlap. A block is read while fewer than WindowBlocks are, or while nothing is written yet (this
+			// block included); every block read is flattened here
+			for (var blocks = 1;; blocks++)
+			{
+				var more = (blocks < WindowBlocks || (output == window && structural == 0)) &&
+				           stream.NextBlock(out nextPosition, out nextStructural, out nextFlags);
 
 				var start = output;
 				output = JsonStructuralIndexer.Flatten(output, position, structural);
 
 				if (escapeFlags != 0)
 					MarkEscapeFlags(start, structural, escapeFlags);
+
+				if (more == false)
+					break;
+
+				position = nextPosition;
+				structural = nextStructural;
+				escapeFlags = nextFlags;
 			}
 
 			this = stream;
@@ -159,9 +179,10 @@ namespace Saesentsessis.Json.Schema.Validation.Core
 		/// 'D' (a possible surrogate, which the scalar scan pairs). Every one lies inside the string or on its closing
 		/// quote, so it flags the token after the string.
 		/// </summary>
-		/// <remarks>Static and returning by value, so the stream's fields stay in registers in <see cref="Refill"/>.
+		/// <remarks>Static and returning by value, so the stream's fields stay in registers in <see cref="Refill"/>;
+		/// inlined, so a block with an escape saves no registers around a call (measured on escape-heavy text).
 		/// <paramref name="previous"/> is the previous block's escaped 'u' units; the result carries this block's.</remarks>
-		[MethodImpl(MethodImplOptions.NoInlining)]
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		private static EscapeCheck EscapeErrors(byte* block, ulong escaped, ulong previous)
 		{
 			default(TUnits).ClassifyEscapes(block, out var classes);
@@ -169,12 +190,21 @@ namespace Saesentsessis.Json.Schema.Validation.Core
 			var unicode = escaped & classes.Unicode;
 			var errors = escaped & ~(classes.Simple | classes.Unicode);
 
-			// The k-th unit after each escaped 'u', the previous block's included
-			for (var k = 1; k <= 4; k++)
-				errors |= ((unicode << k) | (previous >> (64 - k))) & ~classes.Hex;
+			// The unit after each escaped 'u' (a 'u' at the previous block's bit 63 included), where a 'd' or 'D' may
+			// start a surrogate
+			var first = (unicode << 1) | (previous >> 63);
+
+			// The four units after each escaped 'u' must be hex digits: the first spread over the next three, plus
+			// the reach of the previous block's 'u's at bits 60-62 (carry bit i: a 'u' at bit 60 + j for some j >= i)
+			var digits = first | (first << 1);
+			digits |= digits << 2;
+
+			var carry = previous >> 60;
+			carry |= carry >> 1;
+			carry |= carry >> 2;
 
 			EscapeCheck check;
-			check.Errors = errors | (((unicode << 1) | (previous >> 63)) & classes.D);
+			check.Errors = errors | ((digits | carry) & ~classes.Hex) | (first & classes.D);
 			check.UnicodeEscapes = unicode;
 			return check;
 		}

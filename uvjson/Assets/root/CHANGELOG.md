@@ -18,6 +18,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Duplicate keys are an error in schema validation (`DuplicateObjectKey`) for the properties a schema declares.
 - `JsonValidationContext.ForSchema` and scratch capacity for objects with more than 64 properties
   (`ScratchCapacityExceeded` when it is too small).
+- Opt-in input prefetch: with the scripting define `UNITY_BURST_EXPERIMENTAL_PREFETCH_INTRINSIC` (Burst's gate for
+  its prefetch intrinsic), validation prefetches the input 2 KB ahead: structural validation 2-5% faster and schema
+  validation 0-3% on large inputs (i5-11400F, AVX2).
 
 ### Changed
 - **RFC 8259 strictness** (validation verdicts change): raw control characters (below U+0020) inside strings, ill-formed
@@ -49,8 +52,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
     object-heavy input, and about the same on typical records and numbers.
 - `JsonValidationContext` constructors also allocate a depth stack of `MaxDepth` × 16 bytes, which the validators use
   instead of recursion.
+- Decimals checked against `#decimal` bounds are scaled by an exact power of ten (one correctly rounded multiplication
+  or division) when the decimal exponent is within ±22, instead of `math.pow`: schema validation of records with
+  bounded decimals is 13-18% faster (i5-11400F, AVX2), and such values are now correctly rounded.
+- Blocks dense in structural characters (more than 16 in 64 code units with AVX2, 24 with SSE4.1) are turned into
+  positions a byte of the bitmask at a time through a lookup table: on deeply nested input and on objects of short
+  strings, the structural pass is 2-2.9× faster and validation 15-41% faster (i5-11400F, AVX2); other input is
+  unchanged within measurement noise.
+- Escape sequences are checked with one table lookup per byte (AVX2, and SSSE3 for SSE4 players) instead of a
+  comparison per character class, inline: validation of escape-heavy text is 15-22% faster (i5-11400F, AVX2).
+- The structural pass reads and classifies the next block before turning the current one into positions, so the two
+  overlap: up to 10% faster on its own, and validation up to 9% faster (i5-11400F, AVX2).
 
 ### Fixed
+- A zero with a large exponent (`0e999`) was scaled to NaN and passed any `#decimal` bound; it is now zero.
 - Burst compilation for Windows players without AVX2 (the default SSE2 and SSE4 targets, and AVX) and for Android
   (ARMv8) failed in number parsing and symbol search: AVX2 and SSE2 helpers lacked their own instruction-set checks.
 - The NEON paths were never used on Android: they required the Armv8.2 extensions, which a standard ARMv8 build
