@@ -1,51 +1,44 @@
 ﻿using System;
-using Saesentsessis.Json.Schema.Authoring;
+using System.Runtime.InteropServices;
+using Saesentsessis.Json.Schema.Runtime;
 using Saesentsessis.Json.Schema.Utils;
 using Unity.Collections;
-#if UNITY_6000_0_OR_NEWER == false
+#if UNITY_6000_0_OR_NEWER
+using EntityId = UnityEngine.EntityId;
+#else
 using EntityId = System.Int32;
 #endif
 
-namespace Saesentsessis.Json.Schema.Runtime
+namespace Saesentsessis.Json.Schema.Authoring
 {
-	#region Managed Traversal
-
-	public partial struct NativeJsonSchema
+	/// <summary>Compiles a tree of <see cref="IJsonSchemaNode"/> into a <see cref="NativeJsonSchema"/>.</summary>
+	internal static partial class JsonSchemaNodeCompiler
 	{
-		public NativeJsonSchema(IJsonSchemaNode schema, EntityId id, Allocator allocator,
+		public static NativeJsonSchema Compile(IJsonSchemaNode schema, EntityId id, Allocator allocator,
 			NativeHashMap<EntityId, int> entityNodeMap = default)
 		{
-			_nodes = default;
-			_properties = default;
+			NativeArray<RuntimeJsonSchemaNode> nodes;
+			NativeArray<RuntimeJsonSchemaProperty> properties = default;
 
-			Traverse(schema, id, allocator, entityNodeMap, out this);
-		}
-		
-		private static void Traverse(IJsonSchemaNode schema, EntityId id, Allocator allocator,
-			NativeHashMap<EntityId, int> entityNodeMap, out NativeJsonSchema result)
-		{
 			switch (schema)
 			{
 				case JsonBooleanSchema:
-					result._nodes = new NativeArray<RuntimeJsonSchemaNode>(1, allocator,
+					nodes = new NativeArray<RuntimeJsonSchemaNode>(1, allocator,
 						NativeArrayOptions.UninitializedMemory);
-					result._properties = default;
-					result._nodes[0] = RuntimeJsonSchemaNode.CreateBoolean();
+					nodes[0] = RuntimeJsonSchemaNode.CreateBoolean();
 
 					break;
 				case JsonNumberSchema numberSchema:
-					result._nodes = new NativeArray<RuntimeJsonSchemaNode>(1, allocator,
+					nodes = new NativeArray<RuntimeJsonSchemaNode>(1, allocator,
 						NativeArrayOptions.UninitializedMemory);
-					result._properties = default;
-					result._nodes[0] =
+					nodes[0] =
 						RuntimeJsonSchemaNode.CreateNumber(numberSchema.Options, numberSchema.Min, numberSchema.Max);
 
 					break;
 				case JsonStringSchema stringSchema:
-					result._nodes = new NativeArray<RuntimeJsonSchemaNode>(1, allocator,
+					nodes = new NativeArray<RuntimeJsonSchemaNode>(1, allocator,
 						NativeArrayOptions.UninitializedMemory);
-					result._properties = default;
-					result._nodes[0] = RuntimeJsonSchemaNode.CreateString(stringSchema.Options, stringSchema.MinLength, stringSchema.MaxLength);
+					nodes[0] = RuntimeJsonSchemaNode.CreateString(stringSchema.Options, stringSchema.MinLength, stringSchema.MaxLength);
 
 					break;
 				case JsonArraySchema arraySchema:
@@ -62,8 +55,8 @@ namespace Saesentsessis.Json.Schema.Runtime
 
 					ResolveLocalReferences(ref shared);
 
-					result._nodes = shared.Nodes.ToArray(allocator);
-					result._properties = shared.Properties.Length > 0 ? shared.Properties.ToArray(allocator) : default;
+					nodes = shared.Nodes.ToArray(allocator);
+					properties = shared.Properties.Length > 0 ? shared.Properties.ToArray(allocator) : default;
 
 					if (entityNodeMap.IsCreated)
 						ExtractMapping(entityNodeMap, ref shared, ref managed);
@@ -86,8 +79,8 @@ namespace Saesentsessis.Json.Schema.Runtime
 
 					ResolveLocalReferences(ref shared);
 
-					result._nodes = shared.Nodes.ToArray(allocator);
-					result._properties = shared.Properties.Length > 0 ? shared.Properties.ToArray(allocator) : default;
+					nodes = shared.Nodes.ToArray(allocator);
+					properties = shared.Properties.Length > 0 ? shared.Properties.ToArray(allocator) : default;
 
 					if (entityNodeMap.IsCreated)
 						ExtractMapping(entityNodeMap, ref shared, ref managed);
@@ -99,13 +92,14 @@ namespace Saesentsessis.Json.Schema.Runtime
 				case JsonReferenceSchema:
 					throw new ArgumentException("Schema can't start with a reference to another schema.");
 				default:
-					result._nodes = new NativeArray<RuntimeJsonSchemaNode>(1, allocator,
+					nodes = new NativeArray<RuntimeJsonSchemaNode>(1, allocator,
 						NativeArrayOptions.UninitializedMemory);
-					result._properties = default;
-					result._nodes[0] = RuntimeJsonSchemaNode.CreateNull();
+					nodes[0] = RuntimeJsonSchemaNode.CreateNull();
 
 					break;
 			}
+
+			return new NativeJsonSchema(nodes, properties);
 		}
 
 		private static int StepProperty(IJsonSchemaNode node, ref SharedContext sharedCtx,
@@ -325,6 +319,36 @@ namespace Saesentsessis.Json.Schema.Runtime
 				entityNodeMap[pair.Key] = sharedCtx.LocalToNodeIndexMap[pair.Value];
 		}
 
+		[StructLayout(LayoutKind.Sequential)]
+		private struct SharedContext : IDisposable
+		{
+			public NativeList<RuntimeJsonSchemaNode> Nodes;
+			public NativeList<RuntimeJsonSchemaProperty> Properties;
+			public NativeHashMap<RuntimeJsonSchemaNode, int> NodeIndexMap;
+			public NativeHashMap<FNV1aHash, int> ObjectIndexMap;
+			public NativeHashMap<int, int> LocalToNodeIndexMap;
+			public int NextUnresolvedId;
+
+			public SharedContext(int capacity, int mapCapacity, Allocator allocator = Allocator.Temp)
+			{
+				Nodes = new NativeList<RuntimeJsonSchemaNode>(capacity, allocator);
+				Properties = new NativeList<RuntimeJsonSchemaProperty>(capacity, allocator);
+				NodeIndexMap = new NativeHashMap<RuntimeJsonSchemaNode, int>(mapCapacity, allocator);
+				ObjectIndexMap = new NativeHashMap<FNV1aHash, int>(mapCapacity, allocator);
+				LocalToNodeIndexMap = new NativeHashMap<int, int>(mapCapacity, allocator);
+				NextUnresolvedId = -1;
+			}
+
+			public void Dispose()
+			{
+				Nodes.Dispose();
+				Properties.Dispose();
+				NodeIndexMap.Dispose();
+				ObjectIndexMap.Dispose();
+				LocalToNodeIndexMap.Dispose();
+			}
+		}
+
 		private struct ManagedContext : IDisposable
 		{
 			public NativeHashMap<EntityId, int> InstanceToLocalMap;
@@ -343,6 +367,4 @@ namespace Saesentsessis.Json.Schema.Runtime
 			}
 		}
 	}
-
-	#endregion // Managed Traversal
 }

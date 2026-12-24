@@ -80,3 +80,6 @@ crashlytics-build.properties
 /[Uu]ser[Ss]ettings/
 /.idea/
 *.sln.DotSettings.user
+
+# Samples linked by commands/link-samples.ps1
+/[Pp]ackages/com.saesentsessis.uvjson.*

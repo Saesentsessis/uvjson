@@ -71,8 +71,9 @@ Or manually add the scoped registry to your `Packages/manifest.json`:
 }
 ```
 
-Optionally, you can install `com.mackysoft.serializereference-extensions` if you want inspector
-side schema editor (can be imported from `Samples` inside Package Manager).
+The package itself needs nothing else. To build schemas in the Inspector instead of writing `.uvjsonschema` files,
+install `com.mackysoft.serializereference-extensions` first, then import the **Inspector Authoring** sample from the
+package's *Samples* tab in the Package Manager.
 
 ```json
 {

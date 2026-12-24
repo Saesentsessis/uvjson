@@ -73,7 +73,7 @@ namespace Saesentsessis.Json.Schema
 #if UNITY_EDITOR
 			using var entityNodeMap = new NativeHashMap<EntityId, int>(4, Allocator.Temp);
 			
-			_runtimeSchema = new NativeJsonSchema(root, entityId, allocator, entityNodeMap);
+			_runtimeSchema = JsonSchemaNodeCompiler.Compile(root, entityId, allocator, entityNodeMap);
 			
 			_nodeNameMap ??= new Dictionary<int, string>();
 			_propertyNameMap ??= new Dictionary<int, string>();
@@ -86,7 +86,7 @@ namespace Saesentsessis.Json.Schema
 			
 			CollectNodeAndPropertyNames(root, _nodeNameMap, _propertyNameMap, entityNodeMap);
 #else
-			_runtimeSchema = new NativeJsonSchema(root, entityId, allocator);
+			_runtimeSchema = JsonSchemaNodeCompiler.Compile(root, entityId, allocator);
 #endif
 		}
 

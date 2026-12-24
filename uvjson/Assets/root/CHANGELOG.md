@@ -23,6 +23,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   validation 0-3% on large inputs (i5-11400F, AVX2).
 
 ### Changed
+- Inspector authoring (`JsonSchemaDescriptorAsset`, `IJsonSchemaNode` and its node types, their drawers) moved to the
+  **Inspector Authoring** sample, in the assembly `Saesentsessis.Json.Schema.Authoring`. The package no longer
+  references `com.mackysoft.serializereference-extensions`; only the sample needs it. Assets made in the Inspector
+  before this must be recreated, because Unity stores the node types' assembly name in them.
 - **RFC 8259 strictness** (validation verdicts change): raw control characters (below U+0020) inside strings, ill-formed
   UTF-8 (overlong forms, encoded surrogates, values above U+10FFFF, truncated sequences), unpaired UTF-16 surrogates and
   unpaired surrogate escapes (`\uD800` without a following `\uDC00`-`\uDFFF`) are rejected; any value may be the root
@@ -74,6 +78,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   are scanned as before.
 
 ### Fixed
+- Installing the package without `com.mackysoft.serializereference-extensions`, or without its tests enabled, failed to
+  compile. The benchmark component and its drawers are no longer part of the package.
+- The package didn't compile on Unity 6.
 - A zero with a large exponent (`0e999`) was scaled to NaN and passed any `#decimal` bound; it is now zero.
 - Burst compilation for Windows players without AVX2 (the default SSE2 and SSE4 targets, and AVX) and for Android
   (ARMv8) failed in number parsing and symbol search: AVX2 and SSE2 helpers lacked their own instruction-set checks.

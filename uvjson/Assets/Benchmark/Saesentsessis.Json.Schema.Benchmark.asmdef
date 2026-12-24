@@ -1,21 +1,17 @@
 {
-    "name": "Saesentsessis.Json.Schema.Tests",
+    "name": "Saesentsessis.Json.Schema.Benchmark",
     "rootNamespace": "",
     "references": [
-        "UnityEngine.TestRunner",
-        "Unity.Mathematics",
-        "Unity.Burst",
-        "Unity.Collections",
         "Saesentsessis.Json.Schema.Runtime",
+        "Unity.Collections",
+        "Unity.Mathematics",
         "MackySoft.SerializeReferenceExtensions"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],
     "allowUnsafeCode": false,
-    "overrideReferences": true,
-    "precompiledReferences": [
-        "nunit.framework.dll"
-    ],
+    "overrideReferences": false,
+    "precompiledReferences": [],
     "autoReferenced": false,
     "defineConstraints": [
         "UNITY_INCLUDE_TESTS"

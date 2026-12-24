@@ -42,35 +42,5 @@ namespace Saesentsessis.Json.Schema.Runtime
 			if (_properties.IsCreated)
 				_properties.Dispose();
 		}
-
-		[StructLayout(LayoutKind.Sequential)]
-		public struct SharedContext : IDisposable
-		{
-			public NativeList<RuntimeJsonSchemaNode> Nodes;
-			public NativeList<RuntimeJsonSchemaProperty> Properties;
-			public NativeHashMap<RuntimeJsonSchemaNode, int> NodeIndexMap;
-			public NativeHashMap<FNV1aHash, int> ObjectIndexMap;
-			public NativeHashMap<int, int> LocalToNodeIndexMap;
-			public int NextUnresolvedId;
-
-			public SharedContext(int capacity, int mapCapacity, Allocator allocator = Allocator.Temp)
-			{
-				Nodes = new NativeList<RuntimeJsonSchemaNode>(capacity, allocator);
-				Properties = new NativeList<RuntimeJsonSchemaProperty>(capacity, allocator);
-				NodeIndexMap = new NativeHashMap<RuntimeJsonSchemaNode, int>(mapCapacity, allocator);
-				ObjectIndexMap = new NativeHashMap<FNV1aHash, int>(mapCapacity, allocator);
-				LocalToNodeIndexMap = new NativeHashMap<int, int>(mapCapacity, allocator);
-				NextUnresolvedId = -1;
-			}
-
-			public void Dispose()
-			{
-				Nodes.Dispose();
-				Properties.Dispose();
-				NodeIndexMap.Dispose();
-				ObjectIndexMap.Dispose();
-				LocalToNodeIndexMap.Dispose();
-			}
-		}
 	}
 }

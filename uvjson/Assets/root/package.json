@@ -16,5 +16,12 @@
     "dependencies": {
         "com.unity.collections": "2.1.4",
         "com.unity.burst": "1.8.25"
-    }
+    },
+    "samples": [
+        {
+            "displayName": "Inspector Authoring",
+            "description": "Build schemas in the Inspector instead of writing .uvjsonschema files. Requires com.mackysoft.serializereference-extensions 2.1.0 or newer: install it first.",
+            "path": "Samples~/InspectorAuthoring"
+        }
+    ]
 }

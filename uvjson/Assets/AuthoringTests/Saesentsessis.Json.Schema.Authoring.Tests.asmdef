@@ -1,0 +1,34 @@
+{
+    "name": "Saesentsessis.Json.Schema.Authoring.Tests",
+    "rootNamespace": "",
+    "references": [
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner",
+        "Saesentsessis.Json.Schema.Runtime",
+        "Saesentsessis.Json.Schema.Authoring",
+        "Saesentsessis.Json.Schema.Editor.Tests",
+        "Unity.Collections"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS",
+        "UVJSON_INSPECTOR_AUTHORING"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.saesentsessis.uvjson.inspector-authoring",
+            "expression": "",
+            "define": "UVJSON_INSPECTOR_AUTHORING"
+        }
+    ],
+    "noEngineReferences": false
+}

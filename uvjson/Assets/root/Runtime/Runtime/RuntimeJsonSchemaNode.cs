@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Runtime.InteropServices;
-using Saesentsessis.Json.Schema.Authoring;
 
 namespace Saesentsessis.Json.Schema.Runtime
 {
