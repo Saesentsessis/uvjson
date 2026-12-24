@@ -63,6 +63,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   comparison per character class, inline: validation of escape-heavy text is 15-22% faster (i5-11400F, AVX2).
 - The structural pass reads and classifies the next block before turning the current one into positions, so the two
   overlap: up to 10% faster on its own, and validation up to 9% faster (i5-11400F, AVX2).
+- Schema validation tries the property after the last one matched before searching an object's properties, and
+  compiled `.uvjsonschema` objects keep their properties in declaration order (required ones first; they were sorted
+  by key hash), so documents whose keys follow the schema's order match each key with one comparison: schema
+  validation of such records is 7-10% faster (i5-11400F, AVX2). The importer version is raised, so existing
+  `.uvjsonschema` assets reimport.
+- Numbers are scanned against a bitmask of the digits in the 32 code units where they start (AVX2, SSE2), so each
+  run of digits is skipped at once instead of a unit at a time: structural validation of integer arrays is 74-91%
+  faster and of decimals 58-89% (i5-11400F, AVX2). Within 32 units of the end of the input, and off x86, numbers
+  are scanned as before.
 
 ### Fixed
 - A zero with a large exponent (`0e999`) was scaled to NaN and passed any `#decimal` bound; it is now zero.

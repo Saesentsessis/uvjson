@@ -431,7 +431,7 @@ namespace Saesentsessis.Json.Schema.Validation.Core
 				return;
 			}
 
-			valueNode = MatchKey(data, length, position, container, _properties, seen, result);
+			valueNode = MatchKey(data, length, position, container, _properties, seen, frames + depth - 1, result);
 
 			if (valueNode < -1)
 				return;
@@ -605,14 +605,15 @@ namespace Saesentsessis.Json.Schema.Validation.Core
 		/// <summary>
 		/// The key at <paramref name="start"/> against the properties of <paramref name="container"/>, marking it in
 		/// <paramref name="seen"/>. Returns the property's node, -1 for an additional property (skip mode), or -2 after
-		/// writing the error.
+		/// writing the error. The property after the last one matched (<see cref="JsonSchemaFrame.NextProperty"/> of
+		/// <paramref name="frame"/>) is compared first, the rest searched only if it misses.
 		/// </summary>
 		/// <remarks>Not inlined: inlined, the key loop and the property search keep the walker's own state out of
 		/// registers (measured: object-heavy input 7% slower than step 3 inlined, on par out of line). Number parsing
 		/// stays inline: out of line it cost integer arrays their 23% gain.</remarks>
 		[MethodImpl(MethodImplOptions.NoInlining)]
 		private static int MatchKey(byte* data, int length, int start, RuntimeJsonSchemaNode* container,
-			RuntimeJsonSchemaProperty* allProperties, ulong* seen, JsonOperationResult* result)
+			RuntimeJsonSchemaProperty* allProperties, ulong* seen, JsonSchemaFrame* frame, JsonOperationResult* result)
 		{
 			var end = JsonSchemaLeaves<TUnits>.ExtractKey(data, length, start, result, out var hash);
 
@@ -620,11 +621,16 @@ namespace Saesentsessis.Json.Schema.Validation.Core
 				return -2;
 
 			var properties = allProperties + container->PropertiesStartIndex;
-			var match = JsonSchemaLeaves<TUnits>.FindProperty(properties,
-				container->RequiredPropertiesCount + container->OptionalPropertiesCount, hash);
+			var count = container->RequiredPropertiesCount + container->OptionalPropertiesCount;
+			var match = (int)frame->NextProperty;
+
+			if (match >= count || properties[match].Equals(hash) == false)
+				match = JsonSchemaLeaves<TUnits>.FindProperty(properties, count, hash);
 
 			if (match >= 0)
 			{
+				frame->NextProperty = (ushort)(match + 1);
+
 				var word = seen + (match >> 6);
 				var bit = 1ul << (match & 63);
 

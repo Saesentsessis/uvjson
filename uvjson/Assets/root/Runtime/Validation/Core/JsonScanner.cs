@@ -1,4 +1,7 @@
 ﻿using System.Runtime.CompilerServices;
+using Unity.Burst.CompilerServices;
+using Unity.Burst.Intrinsics;
+using Unity.Mathematics;
 
 namespace Saesentsessis.Json.Schema.Validation.Core
 {
@@ -231,6 +234,103 @@ namespace Saesentsessis.Json.Schema.Validation.Core
 		/// the index after it, or -1.
 		/// </summary>
 		public static int SkipNumber(byte* data, int length, int index, JsonOperationResult* result)
+		{
+			if (X86.Sse2.IsSse2Supported && length - index >= DigitClassifier.WindowUnits)
+				return SkipNumberWindow(data, length, index, result);
+
+			return SkipNumberScalar(data, length, index, result);
+		}
+
+		/// <summary>
+		/// <see cref="SkipNumber"/> over a digit mask of the <see cref="DigitClassifier.WindowUnits"/> units at
+		/// <paramref name="index"/> (all readable): each run of digits is skipped with one tzcnt, not a unit at a time,
+		/// so the end of a number costs no mispredicted loop exit. A number reaching the end of the window goes
+		/// through <see cref="SkipNumberScalar"/> from its start. Errors and positions are the scalar scan's.
+		/// </summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		internal static int SkipNumberWindow(byte* data, int length, int index, JsonOperationResult* result)
+		{
+			const int window = DigitClassifier.WindowUnits;
+
+			var units = default(TUnits);
+
+			// Bits 32-63 set: a run stops at the end of the window
+			var nonDigits = ~(ulong)units.DigitMask(data, index);
+			var offset = units.Load(data, index) == '-' ? 1 : 0;
+
+			// Integer part: '0' alone, or 1-9 and more digits
+			var run = math.tzcnt(nonDigits >> offset);
+
+			if (run == 0)
+			{
+				JsonOperationResult.InvalidIntegerPart(index + offset, out *result);
+				return -1;
+			}
+
+			if (units.Load(data, index + offset) == '0' && run > 1)
+			{
+				JsonOperationResult.LeadingZero(index + offset + 1, out *result);
+				return -1;
+			}
+
+			offset += run;
+
+			if (Hint.Unlikely(offset >= window))
+				return SkipNumberScalar(data, length, index, result);
+
+			var c = units.Load(data, index + offset);
+
+			// Optional fraction part
+			if (c == '.')
+			{
+				offset++;
+				run = math.tzcnt(nonDigits >> offset);
+
+				if (Hint.Unlikely(offset + run >= window))
+					return SkipNumberScalar(data, length, index, result);
+
+				if (run == 0)
+				{
+					JsonOperationResult.MissingFractionDigits(index + offset, out *result);
+					return -1;
+				}
+
+				offset += run;
+				c = units.Load(data, index + offset);
+			}
+
+			// Optional exponent part
+			if ((c | 0x20) == 'e')
+			{
+				offset++;
+
+				if (Hint.Unlikely(offset >= window))
+					return SkipNumberScalar(data, length, index, result);
+
+				c = units.Load(data, index + offset);
+
+				if (c == '+' || c == '-')
+					offset++;
+
+				run = math.tzcnt(nonDigits >> offset);
+
+				if (Hint.Unlikely(offset + run >= window))
+					return SkipNumberScalar(data, length, index, result);
+
+				if (run == 0)
+				{
+					JsonOperationResult.MissingExponentDigits(index + offset, out *result);
+					return -1;
+				}
+
+				offset += run;
+			}
+
+			return index + offset;
+		}
+
+		/// <summary><see cref="SkipNumber"/> a unit at a time: near the end of the input, and off x86.</summary>
+		internal static int SkipNumberScalar(byte* data, int length, int index, JsonOperationResult* result)
 		{
 			var units = default(TUnits);
 

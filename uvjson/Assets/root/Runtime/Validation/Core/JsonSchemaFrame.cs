@@ -17,5 +17,11 @@ namespace Saesentsessis.Json.Schema.Validation.Core
 
 		/// <summary>The container kind (the validator's frame constants).</summary>
 		[FieldOffset(12)] public byte Kind;
+
+		/// <summary>
+		/// Of a schema object: the property expected next, one past the last key matched (0 when it opens). Keys
+		/// usually come in the schema's order, so it is tried before the search. Only a guess: it wraps above 65535.
+		/// </summary>
+		[FieldOffset(14)] public ushort NextProperty;
 	}
 }

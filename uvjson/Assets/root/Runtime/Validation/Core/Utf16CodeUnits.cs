@@ -126,6 +126,9 @@ namespace Saesentsessis.Json.Schema.Validation.Core
 		public bool IsFals(byte* data, int index) => MemoryUtils.Load64((ushort*)data + index) == FalsMagic;
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public uint DigitMask(byte* data, int index) => DigitClassifier.Utf16((ushort*)data + index);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public int GetNumberLength(byte* data, int index, int remaining, bool negative)
 			=> Int64Parser.GetNumberLength((ushort*)data + index, remaining, negative);
 

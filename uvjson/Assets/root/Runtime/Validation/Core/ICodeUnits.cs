@@ -76,6 +76,12 @@ namespace Saesentsessis.Json.Schema.Validation.Core
 		/// <summary>The 4 units at <paramref name="index"/> are "fals". Needs 4 readable units.</summary>
 		bool IsFals(byte* data, int index);
 
+		/// <summary>
+		/// <see cref="DigitClassifier"/>: the digits among the <see cref="DigitClassifier.WindowUnits"/> units at
+		/// <paramref name="index"/>, all readable. x86 only (0 elsewhere).
+		/// </summary>
+		uint DigitMask(byte* data, int index);
+
 		/// <summary><see cref="Utils.Int64Parser"/>.GetNumberLength over the units at <paramref name="index"/>.</summary>
 		int GetNumberLength(byte* data, int index, int remaining, bool negative);
 

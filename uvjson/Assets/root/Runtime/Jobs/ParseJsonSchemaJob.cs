@@ -402,22 +402,9 @@ namespace Saesentsessis.Json.Schema.Jobs
 					case (byte)'}':
 						_index++;
 						
-						requiredProperties.Sort(new PropertyHashComparer());
-						optionalProperties.Sort(new PropertyHashComparer());
-
 						var objectHash = FNV1aHash.Default;
-
-						foreach (var property in requiredProperties)
-						{
-							objectHash.Combine(property.GetHashCode());
-							objectHash.Combine(property.NodeIndex);
-						}
-
-						foreach (var property in optionalProperties)
-						{
-							objectHash.Combine(property.GetHashCode());
-							objectHash.Combine(property.NodeIndex);
-						}
+						CombineInHashOrder(ref objectHash, requiredProperties);
+						CombineInHashOrder(ref objectHash, optionalProperties);
 
 						objectHash.Combine(requiredProperties.Length);
 						objectHash.Combine(optionalProperties.Length);
@@ -1013,6 +1000,24 @@ namespace Saesentsessis.Json.Schema.Jobs
 			}
 		}
 		
+		// An object's hash doesn't depend on its key order, so objects with the same keys share a node. The properties
+		// themselves stay in declaration order (required ones first): documents usually list keys in that order, and
+		// the two-stage validator tries the property after the last one matched before searching
+		private static void CombineInHashOrder(ref FNV1aHash hash, in UnsafeList<RuntimeJsonSchemaProperty> properties)
+		{
+			var sorted = new UnsafeList<RuntimeJsonSchemaProperty>(properties.Length, Allocator.Temp);
+			sorted.AddRangeNoResize(properties.Ptr, properties.Length);
+			sorted.Sort(new PropertyHashComparer());
+
+			foreach (var property in sorted)
+			{
+				hash.Combine(property.GetHashCode());
+				hash.Combine(property.NodeIndex);
+			}
+
+			sorted.Dispose();
+		}
+
 		private struct PropertyHashComparer : IComparer<RuntimeJsonSchemaProperty> 
 		{
 			public int Compare(RuntimeJsonSchemaProperty x, RuntimeJsonSchemaProperty y)
