@@ -1,0 +1,94 @@
+using System.Collections.Generic;
+using System.Text;
+using Saesentsessis.Json.Schema.Results;
+using Saesentsessis.Json.Schema.Runtime;
+using Saesentsessis.Json.Schema.Validation;
+using Unity.Burst;
+using Unity.Collections;
+
+namespace Saesentsessis.Json.Schema.Bench
+{
+	/// <summary>Compiled into each copy of the Runtime assembly (prepare_variants.py renames the namespaces).</summary>
+	[BurstCompile]
+	public sealed unsafe class BenchVariant : IBenchVariant
+	{
+		private readonly Dictionary<string, NativeJsonSchema> _schemas = new();
+
+		public bool Run(int kind, byte* data, int length, string schema, int count)
+		{
+			if (kind == 4)
+				return CompileRepeatedly(new System.ReadOnlySpan<byte>(data, length).ToArray(), count);
+
+			if (_schemas.TryGetValue(schema, out var compiled) == false)
+				_schemas.Add(schema, compiled = Compile(schema));
+
+			var view = compiled.AsView();
+			var context = JsonValidationContext.ForSchema(view, JsonValidationContext.DefaultMaxDepth, Allocator.Persistent);
+			Loop(kind, data, length, view, ref context, count, out var result);
+			context.Dispose();
+			return result.ErrorCode == JsonOperationError.None;
+		}
+
+		[BurstCompile]
+		private static void Loop(int kind, byte* data, int length, in JsonSchemaView view, ref JsonValidationContext context,
+			int count, out JsonOperationResult result)
+		{
+			result = default;
+
+			for (var i = 0; i < count; i++)
+			{
+				switch (kind)
+				{
+					case 0:
+						JsonValidator.ValidateUtf8(data, length, JsonValidationOptions.None, ref context, out result);
+						break;
+					case 1:
+						JsonValidator.ValidateUtf16((ushort*)data, length, JsonValidationOptions.None, ref context, out result);
+						break;
+					case 2:
+						JsonValidator.ValidateSchemaUtf8(data, length, view, JsonValidationOptions.None, ref context, out result);
+						break;
+					default:
+						JsonValidator.ValidateSchemaUtf16((ushort*)data, length, view, JsonValidationOptions.None, ref context,
+							out result);
+						break;
+				}
+			}
+		}
+
+		private static bool CompileRepeatedly(byte[] text, int count)
+		{
+			for (var i = 0; i < count; i++)
+			{
+				var schema = Compile(text);
+
+				if (schema.Nodes.Length == 0)
+					return false;
+
+				schema.Dispose();
+			}
+
+			return true;
+		}
+
+		private static NativeJsonSchema Compile(string text) => Compile(Encoding.UTF8.GetBytes(text));
+
+		private static NativeJsonSchema Compile(byte[] bytes)
+		{
+			using var buffer = new NativeArray<byte>(bytes.Length + 8, Allocator.TempJob);
+			NativeArray<byte>.Copy(bytes, buffer, bytes.Length);
+
+			using var nodes = new NativeList<RuntimeJsonSchemaNode>(0, Allocator.TempJob);
+			using var properties = new NativeList<RuntimeJsonSchemaProperty>(0, Allocator.TempJob);
+			using var keys = new NativeList<byte>(0, Allocator.TempJob);
+			using var anchors = new NativeHashMap<int, int>(0, Allocator.TempJob);
+
+			return new NativeJsonSchema(buffer.GetSubArray(0, bytes.Length), nodes, properties, keys, anchors, Allocator.Persistent);
+		}
+	}
+}
+
+// Versions before and after the namespaces were split compile with the same usings
+namespace Saesentsessis.Json.Schema.Results { }
+namespace Saesentsessis.Json.Schema.Runtime { }
+namespace Saesentsessis.Json.Schema.Validation { }

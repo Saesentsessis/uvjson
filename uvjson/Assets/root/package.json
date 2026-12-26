@@ -1,0 +1,46 @@
+{
+    "name": "com.saesentsessis.uvjson",
+    "displayName": "Unity Validator for JSON",
+    "author": {
+        "name": "Saesentsessis",
+        "url": "https://github.com/Saesentsessis"
+    },
+    "keywords": [
+        "json",
+        "schema",
+        "validation",
+        "validator",
+        "burst",
+        "simd",
+        "low level"
+    ],
+    "version": "0.1.0",
+    "unity": "2022.3",
+    "description": "Checks that JSON is valid and matches a schema, before you deserialize it. Compiled with Burst, without managed allocations, for UTF-8 and UTF-16. Schemas come from compact .uvjsonschema files or from your C# classes.",
+    "license": "MIT",
+    "documentationUrl": "https://github.com/Saesentsessis/uvjson/blob/main/uvjson/Assets/root/Documentation~/index.md",
+    "changelogUrl": "https://github.com/Saesentsessis/uvjson/blob/main/uvjson/Assets/root/CHANGELOG.md",
+    "licensesUrl": "https://github.com/Saesentsessis/uvjson/blob/main/LICENSE",
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/Saesentsessis/uvjson.git",
+        "directory": "uvjson/Assets/root"
+    },
+    "dependencies": {
+        "com.unity.burst": "1.8.25",
+        "com.unity.collections": "2.1.4",
+        "com.unity.mathematics": "1.2.6"
+    },
+    "samples": [
+        {
+            "displayName": "Inspector Authoring",
+            "description": "Build schemas in the Inspector instead of writing .uvjsonschema files. Uses com.mackysoft.serializereference-extensions for its menus if it is installed.",
+            "path": "Samples~/InspectorAuthoring"
+        },
+        {
+            "displayName": "Validation Rules",
+            "description": "Check a document with a list of rules picked in the Inspector: a schema, a maximum length, or rules of your own. Separate lists for UTF-8 and for strings.",
+            "path": "Samples~/ValidationRules"
+        }
+    ]
+}

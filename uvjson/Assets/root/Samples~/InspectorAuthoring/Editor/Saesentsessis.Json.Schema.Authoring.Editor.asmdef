@@ -1,0 +1,22 @@
+{
+    "name": "Saesentsessis.Json.Schema.Authoring.Editor",
+    "rootNamespace": "",
+    "references": [
+        "Saesentsessis.Json.Schema.Runtime",
+        "Saesentsessis.Json.Schema.Editor",
+        "Saesentsessis.Json.Schema.Authoring",
+        "Unity.Collections",
+        "Unity.Mathematics"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

@@ -1,0 +1,22 @@
+{
+    "name": "Saesentsessis.Json.Schema.Benchmark.Editor",
+    "rootNamespace": "",
+    "references": [
+        "Saesentsessis.Json.Schema.Runtime",
+        "Saesentsessis.Json.Schema.Benchmark",
+        "Unity.Mathematics"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

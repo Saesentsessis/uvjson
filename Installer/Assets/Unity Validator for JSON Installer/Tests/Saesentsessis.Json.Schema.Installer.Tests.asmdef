@@ -1,0 +1,22 @@
+{
+    "name": "Saesentsessis.Json.Schema.Installer.Tests",
+    "rootNamespace": "Saesentsessis.Json.Schema.Installer.Tests",
+    "references": [
+        "Saesentsessis.Json.Schema.Installer"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

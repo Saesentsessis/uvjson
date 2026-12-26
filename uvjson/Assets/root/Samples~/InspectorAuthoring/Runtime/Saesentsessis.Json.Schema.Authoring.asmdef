@@ -1,0 +1,24 @@
+{
+    "name": "Saesentsessis.Json.Schema.Authoring",
+    "rootNamespace": "",
+    "references": [
+        "Saesentsessis.Json.Schema.Runtime",
+        "Unity.Collections",
+        "MackySoft.SerializeReferenceExtensions"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [
+        {
+            "name": "com.mackysoft.serializereference-extensions",
+            "expression": "2.1.0",
+            "define": "UVJSON_MACKYSOFT"
+        }
+    ],
+    "noEngineReferences": false
+}

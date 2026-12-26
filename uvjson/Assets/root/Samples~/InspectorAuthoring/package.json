@@ -1,0 +1,7 @@
+{
+    "name": "com.saesentsessis.uvjson.inspector-authoring",
+    "displayName": "Unity Validator for JSON - Inspector Authoring (sample)",
+    "description": "Lets the uvjson development project compile the sample in place. Has no effect once the sample is imported.",
+    "version": "0.1.0",
+    "unity": "2022.3"
+}

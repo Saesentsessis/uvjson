@@ -1,0 +1,24 @@
+# Changelog
+
+All notable changes to this package are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this package adheres to
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.1.0] - 2026-12-26
+The first release.
+
+### Added
+- `JsonValidator`: checks that UTF-8 or UTF-16 JSON is valid (RFC 8259), and optionally that it matches a schema. Compiled with Burst, without
+  managed allocations, from C#, jobs or your own Burst code. SIMD paths for AVX2, SSE and ARM64 NEON.
+- `.uvjsonschema` files, a compact schema format that looks like the JSON it describes: types, required and optional keys, limits of numbers and
+  string lengths, `#nullable`, `#any`, `#unique` arrays, `#flexible` objects, and parts shared by name with `#anchor` and `#ref`, also between files.
+- Schemas from C# classes that `JsonUtility` reads: `[JsonSchema]` and `JsonSchemas.For<T>()`, with attributes for optional and nullable fields,
+  ranges, lengths and unique lists. Builds include the schemas of all marked types.
+- `JsonOperationResult`: an error code, the position, the faulty token, and a message with line and column.
+- `JsonValidationContext`: reusable memory with limits for the depth and size of documents, and `JsonValidationOptions`.
+- `JsonBatch` and `ValidateJsonBatchJob`: validate many documents on all worker threads, each with its own schema.
+- Ready-made jobs for one document: `ValidateJsonUtf8Job`, `ValidateJsonUtf16Job`, `ValidateJsonSchemaUtf8Job` and `ValidateJsonSchemaUtf16Job`.
+- Editor: Inspectors for imported schemas, the window *Schemas from C#*, and the command *Rebuild Schemas*.
+- Sample *Inspector Authoring*: build schemas in the Inspector instead of writing them.
+- Sample *Validation Rules*: lists of checks for UTF-8 documents and for strings, picked in the Inspector, and rules of your own.

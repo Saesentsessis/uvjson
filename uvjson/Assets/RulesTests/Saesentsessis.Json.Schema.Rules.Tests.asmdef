@@ -1,0 +1,35 @@
+{
+    "name": "Saesentsessis.Json.Schema.Rules.Tests",
+    "rootNamespace": "",
+    "references": [
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner",
+        "Saesentsessis.Json.Schema.Runtime",
+        "Saesentsessis.Json.Schema.Rules",
+        "Saesentsessis.Json.Schema.Rules.Editor",
+        "Saesentsessis.Json.Schema.Editor.Tests",
+        "Unity.Collections"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS",
+        "UVJSON_VALIDATION_RULES"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.saesentsessis.uvjson.validation-rules",
+            "expression": "",
+            "define": "UVJSON_VALIDATION_RULES"
+        }
+    ],
+    "noEngineReferences": false
+}

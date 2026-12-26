@@ -7,15 +7,15 @@
     Replaces placeholders in file content, filenames, and directory names.
 
     Placeholders:
-    - YOUR_PACKAGE_ID                  UPM / reverse-domain identity (as provided)
-    - YOUR_PACKAGE_ID_LOWERCASE        Lowercase form used in package.json and manifests
-    - YOUR_ASSEMBLY_NAME               C# namespaces, asmdef names, and assembly filenames
-    - YOUR_PACKAGE_NAME                Display / description name (not used for code identity)
-    - YOUR_PACKAGE_NAME_INSTALLER
-    - YOUR_PACKAGE_NAME_INSTALLER_FILE
-    - YOUR_GITHUB_USERNAME_REPOSITORY
+    - com.saesentsessis.uvjson                  UPM / reverse-domain identity (as provided)
+    - com.saesentsessis.uvjson        Lowercase form used in package.json and manifests
+    - Saesentsessis.Json.Schema               C# namespaces, asmdef names, and assembly filenames
+    - Unity Validator for JSON                Display / description name (not used for code identity)
+    - Unity Validator for JSON Installer
+    - Unity-Validator-for-JSON-Installer
+    - Saesentsessis/uvjson
 
-    Also renames the host Unity project folder `Unity-Package` to the GitHub
+    Also renames the host Unity project folder `uvjson` to the GitHub
     repository name (the segment after `/` in -GitHubRepository), and rewrites
     path references accordingly. The string `Unity-Package-Template` is left alone
     so template attribution URLs stay intact.
@@ -34,7 +34,7 @@
 
 .PARAMETER PackageName
     Human-readable package display name (e.g. "Cool Package"). Used for installer
-    folder naming and other descriptive text â€” not for asmdefs or namespaces.
+    folder naming and other descriptive text — not for asmdefs or namespaces.
 
 .PARAMETER InstallerExtraPath
     Optional. Extra path segment between Assets/ and the Installer folder.
@@ -43,7 +43,7 @@
 
 .PARAMETER GitHubRepository
     GitHub "Username/Repository-Name" (e.g. "MyGitHubUsername/My-Repository-Name").
-    The repository name becomes the Unity project folder (replacing `Unity-Package`).
+    The repository name becomes the Unity project folder (replacing `uvjson`).
 
 .EXAMPLE
     .\init.ps1 -PackageId "com.mycompany.coolpackage" -AssemblyName "CoolPackage" -PackageName "Cool Package" -GitHubRepository "myusername/cool-package"
@@ -219,7 +219,7 @@ function Invoke-UnityProjectPathReplace {
 
     # Protect $ in the replacement so regex does not treat it as a group reference.
     $SafeReplacement = $UnityProjectName.Replace('$', '$$')
-    return [regex]::Replace($Text, 'Unity-Package(?!-Template)', $SafeReplacement)
+    return [regex]::Replace($Text, 'uvjson(?!-Template)', $SafeReplacement)
 }
 
 # --- Prompt / normalize inputs ------------------------------------------------
@@ -255,7 +255,7 @@ if (-not [string]::IsNullOrWhiteSpace($InstallerExtraPath)) {
     $InstallerExtraPath = ($InstallerExtraPath.Trim() -replace '\\', '/').TrimStart('/').TrimEnd('/')
 }
 
-$UnityProjectFolderSource = "Unity-Package"
+$UnityProjectFolderSource = "uvjson"
 $UnityProjectName = Get-UnityProjectNameFromGitHubRepository -Repository $GitHubRepository
 
 $PackageIdLowercase = $PackageId.ToLowerInvariant()
@@ -272,26 +272,26 @@ else {
 # Content replacements: installer path may include InstallerExtraPath.
 # Rename map: folder name stays the base installer name (path created separately).
 $Replacements = [ordered]@{
-    "YOUR_PACKAGE_ID_LOWERCASE"        = $PackageIdLowercase
-    "YOUR_PACKAGE_NAME_INSTALLER_FILE" = $PackageNameInstallerFile
-    "YOUR_PACKAGE_NAME_INSTALLER"      = $PackageNameInstaller
-    "YOUR_GITHUB_USERNAME_REPOSITORY"  = $GitHubRepository
-    "YOUR_ASSEMBLY_NAME"               = $AssemblyName
-    "YOUR_PACKAGE_NAME"                = $PackageName
-    "YOUR_PACKAGE_ID"                  = $PackageId
+    "com.saesentsessis.uvjson"        = $PackageIdLowercase
+    "Unity-Validator-for-JSON-Installer" = $PackageNameInstallerFile
+    "Unity Validator for JSON Installer"      = $PackageNameInstaller
+    "Saesentsessis/uvjson"  = $GitHubRepository
+    "Saesentsessis.Json.Schema"               = $AssemblyName
+    "Unity Validator for JSON"                = $PackageName
+    "com.saesentsessis.uvjson"                  = $PackageId
 }
 
 $ReplacementsForRenaming = [ordered]@{
-    "YOUR_PACKAGE_ID_LOWERCASE"        = $PackageIdLowercase
-    "YOUR_PACKAGE_NAME_INSTALLER_FILE" = $PackageNameInstallerFile
-    "YOUR_PACKAGE_NAME_INSTALLER"      = $PackageNameInstallerBase
-    "YOUR_GITHUB_USERNAME_REPOSITORY"  = $GitHubRepository
-    "YOUR_ASSEMBLY_NAME"               = $AssemblyName
-    "YOUR_PACKAGE_NAME"                = $PackageName
-    "YOUR_PACKAGE_ID"                  = $PackageId
+    "com.saesentsessis.uvjson"        = $PackageIdLowercase
+    "Unity-Validator-for-JSON-Installer" = $PackageNameInstallerFile
+    "Unity Validator for JSON Installer"      = $PackageNameInstallerBase
+    "Saesentsessis/uvjson"  = $GitHubRepository
+    "Saesentsessis.Json.Schema"               = $AssemblyName
+    "Unity Validator for JSON"                = $PackageName
+    "com.saesentsessis.uvjson"                  = $PackageId
 }
 
-# Longest-first to avoid partial overlaps (e.g. YOUR_PACKAGE_ID inside YOUR_PACKAGE_ID_LOWERCASE)
+# Longest-first to avoid partial overlaps (e.g. com.saesentsessis.uvjson inside com.saesentsessis.uvjson)
 $SortedKeys = @($Replacements.Keys | Sort-Object { $_.Length } -Descending)
 
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -363,7 +363,7 @@ foreach ($File in (Get-TargetFiles -RepoRoot $RepoRoot -TargetPaths $TargetPaths
 if (-not [string]::IsNullOrWhiteSpace($InstallerExtraPath)) {
     Write-Host "Creating extra path and moving installer folder..." -ForegroundColor Yellow
     $InstallerAssetsDir = Join-Path $RepoRoot "Installer/Assets"
-    $SourceFolder = Join-Path $InstallerAssetsDir "YOUR_PACKAGE_NAME_INSTALLER"
+    $SourceFolder = Join-Path $InstallerAssetsDir "Unity Validator for JSON Installer"
     $ExtraPathDir = Join-Path $InstallerAssetsDir $InstallerExtraPath
 
     if (-not (Test-Path $ExtraPathDir)) {
@@ -372,7 +372,7 @@ if (-not [string]::IsNullOrWhiteSpace($InstallerExtraPath)) {
     }
 
     if (Test-Path $SourceFolder) {
-        $DestFolder = Join-Path $ExtraPathDir "YOUR_PACKAGE_NAME_INSTALLER"
+        $DestFolder = Join-Path $ExtraPathDir "Unity Validator for JSON Installer"
         Move-Item -Path $SourceFolder -Destination $DestFolder -Force
         Write-Host "  Moved installer to: $InstallerExtraPath/" -ForegroundColor Gray
     }

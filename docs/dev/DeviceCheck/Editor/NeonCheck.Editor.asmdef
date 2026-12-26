@@ -1,0 +1,6 @@
+{
+    "name": "NeonCheck.Editor",
+    "references": [ "NeonCheck", "Saesentsessis.Json.Schema.Runtime", "Unity.Collections" ],
+    "includePlatforms": [ "Editor" ],
+    "allowUnsafeCode": true
+}
