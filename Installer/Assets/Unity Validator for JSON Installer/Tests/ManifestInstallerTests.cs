@@ -9,6 +9,7 @@
 */
 using System.IO;
 using NUnit.Framework;
+using Saesentsessis.Json.Schema.Installer.SimpleJSON;
 using UnityEngine;
 
 namespace Saesentsessis.Json.Schema.Installer.Tests
@@ -65,6 +66,33 @@ namespace Saesentsessis.Json.Schema.Installer.Tests
                 // Assert
                 var modifiedManifest = File.ReadAllText(fileCopy);
                 Assert.AreEqual(correctManifest, modifiedManifest, $"Modified manifest from {file} does not match the correct manifest.");
+            }
+        }
+
+        // Two registries with the same scope are an error for Unity, which then loads no packages at all
+        [TestCase("{'name':'OpenUPM','url':'https://package.openupm.com','scopes':['com.saesentsessis']}", null, TestName = "RegistryWithAnotherName_IsUsed")]
+        [TestCase("{'name':'My mirror','url':'https://npm.example.com','scopes':['com.saesentsessis']}", null, TestName = "ScopeOfAnotherRegistry_IsKept")]
+        [TestCase("{'name':'OpenUPM','url':'https://package.openupm.com/','scopes':['com.other']}",
+            "{'name':'OpenUPM','url':'https://package.openupm.com/','scopes':['com.other','com.saesentsessis']}", TestName = "MissingScope_IsAddedToOpenUpm")]
+        [TestCase("{'name':'package.openupm.com','url':'https://package.openupm.com','scopes':['com.saesentsessis.uvjson']}",
+            "{'name':'package.openupm.com','url':'https://package.openupm.com','scopes':['com.saesentsessis.uvjson','com.saesentsessis']}", TestName = "RegistryOfTheOpenUpmCli_IsUsed")]
+        [TestCase("{'name':'Other','url':'https://npm.example.com','scopes':['com.other']}",
+            "{'name':'Other','url':'https://npm.example.com','scopes':['com.other']},{'name':'package.openupm.com','url':'https://package.openupm.com','scopes':['com.saesentsessis']}",
+            TestName = "OtherRegistry_IsKept")]
+        public void ExistingRegistries(string registries, string expected)
+        {
+            var path = Path.Combine(FilesCopyRoot, "existing_registries.json");
+            File.WriteAllText(path, ("{'dependencies':{'com.unity.ugui':'1.0.0'},'scopedRegistries':[" + registries + "]}").Replace('\'', '"'));
+
+            // The second time changes nothing
+            for (var i = 0; i < 2; i++)
+            {
+                Installer.AddScopedRegistryIfNeeded(path);
+
+                var manifest = JSONNode.Parse(File.ReadAllText(path));
+                Assert.AreEqual("[" + (expected ?? registries).Replace('\'', '"') + "]", manifest[Installer.ScopedRegistries].ToString());
+                Assert.AreEqual(Installer.Version, manifest[Installer.Dependencies][Installer.PackageId].Value);
+                Assert.AreEqual("1.0.0", manifest[Installer.Dependencies]["com.unity.ugui"].Value);
             }
         }
     }
