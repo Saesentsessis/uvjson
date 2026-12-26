@@ -26,6 +26,9 @@ produce `build/Unity-Validator-for-JSON-Installer.unitypackage`.
 the result with `Tests/Files/Correct/correct_manifest.json`. `Tests/VersionComparisonTests.cs` covers the
 upgrade-only version check.
 
+The tests aren't in the exported package (`Tests/PackageExporterTests.cs`): they don't compile in a project without the Unity
+Test Framework, and the installer doesn't run in a project with compile errors.
+
 ## Deploy docs
 
 - [Deploy to OpenUPM](../../../docs/Deploy-OpenUPM.md)
