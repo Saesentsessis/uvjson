@@ -129,8 +129,7 @@ namespace Saesentsessis.Tests.Editor.Json.Schema.Authoring
 
 		private static void Draw(string schemaText, Action<InspectorWindow> test, bool isSymbols = true)
 		{
-			if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
-				Assert.Ignore("Needs a graphics device.");
+			TestUtils.RequireWindows();
 
 			File.WriteAllText(AssetPath, schemaText);
 			AssetDatabase.ImportAsset(AssetPath);

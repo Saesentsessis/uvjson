@@ -122,12 +122,6 @@ jobs:
 
           if [ "$TEST_MODE" = editmode ]; then
             cp -r uvjson/Assets/AuthoringTests uvjson/Assets/RulesTests "$PROJECT_PATH/Assets/"
-
-            # The test runner always turns code coverage on, which makes our slowest tests take more than twice as long
-            mkdir -p "$PROJECT_PATH/Assets/Editor"
-            printf '%s\n' '[UnityEditor.InitializeOnLoad]' 'internal static class CoverageOff' '{' \
-              '    static CoverageOff() => UnityEngine.TestTools.Coverage.enabled = false;' '}' \
-              > "$PROJECT_PATH/Assets/Editor/CoverageOff.cs"
           fi
 
       - name: Generate custom image name
@@ -175,6 +169,9 @@ jobs:
           TEST_MODE: ${{ inputs.testMode }}
           PROJECT_PATH: ${{ inputs.projectPath }}
         run: |
+          # Which library crashed, if the kernel saw it
+          sudo dmesg | grep -iE 'segfault|general protection' | tail -n 5 || true
+
           results="$ARTIFACTS_PATH/$TEST_MODE-results.xml"
           log="$ARTIFACTS_PATH/$TEST_MODE.log"
           failed=""

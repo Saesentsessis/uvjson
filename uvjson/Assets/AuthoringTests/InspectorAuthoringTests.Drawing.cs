@@ -194,8 +194,7 @@ namespace Saesentsessis.Tests.Editor.Json.Schema.Authoring
 
 		private static void Draw(JsonSchemaDescriptor asset, Action<InspectorWindow> test)
 		{
-			if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
-				Assert.Ignore("Needs a graphics device.");
+			TestUtils.RequireWindows();
 
 			var window = InspectorWindow.Open(asset);
 

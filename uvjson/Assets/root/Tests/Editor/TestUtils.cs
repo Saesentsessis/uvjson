@@ -1,10 +1,12 @@
-﻿using System.IO;
+﻿using System;
+using System.IO;
 using System.Text;
 using NUnit.Framework;
 using Saesentsessis.Json.Schema;
 using Unity.Collections;
 using Unity.Jobs.LowLevel.Unsafe;
 using UnityEngine;
+using UnityEngine.Rendering;
 using PackageInfo = UnityEditor.PackageManager.PackageInfo;
 
 namespace Saesentsessis.Tests.Editor.Json.Schema
@@ -54,6 +56,19 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 				Assert.Ignore($"{relativePath} is only in the package's repository.");
 
 			return path;
+		}
+
+		/// <summary>
+		/// Ignores a test that draws a window. They depend on the Editor, the display and the graphics driver, so they only run with
+		/// <c>UVJSON_WINDOW_TESTS=1</c>.
+		/// </summary>
+		public static void RequireWindows()
+		{
+			if (Environment.GetEnvironmentVariable("UVJSON_WINDOW_TESTS") != "1")
+				Assert.Ignore("Set UVJSON_WINDOW_TESTS=1 to run the tests that draw windows.");
+
+			if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
+				Assert.Ignore("Windows need a graphics device.");
 		}
 
 		private static string GetPackageRoot()

@@ -4,10 +4,10 @@ using System.Linq;
 using NUnit.Framework;
 using Saesentsessis.Editor.Json.Schema.Rules;
 using Saesentsessis.Json.Schema.Rules;
+using Saesentsessis.Tests.Editor.Json.Schema;
 using UnityEditor;
 using UnityEditor.IMGUI.Controls;
 using UnityEngine;
-using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
 
 namespace Saesentsessis.Tests.Json.Schema.Rules
@@ -331,8 +331,7 @@ namespace Saesentsessis.Tests.Json.Schema.Rules
 		[Test]
 		public void ClassWithADrawer_IsDrawnByIt()
 		{
-			if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
-				Assert.Ignore("Windows need a graphics device.");
+			TestUtils.RequireWindows();
 
 			_holder.nested = new PickableWithDrawer();
 			using var serializedObject = new SerializedObject(_holder);
@@ -361,8 +360,7 @@ namespace Saesentsessis.Tests.Json.Schema.Rules
 		[Test]
 		public void Inspector_DrawsAndSeparatesDuplicates()
 		{
-			if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
-				Assert.Ignore("Windows need a graphics device.");
+			TestUtils.RequireWindows();
 
 			using (SerializedObject serializedObject = DuplicateFirstItem(new PickableZulu()))
 			{

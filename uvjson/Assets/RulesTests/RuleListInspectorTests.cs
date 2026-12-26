@@ -6,7 +6,6 @@ using Saesentsessis.Json.Schema.Rules;
 using Saesentsessis.Tests.Editor.Json.Schema;
 using UnityEditor;
 using UnityEngine;
-using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
 
 namespace Saesentsessis.Tests.Json.Schema.Rules
@@ -75,8 +74,7 @@ namespace Saesentsessis.Tests.Json.Schema.Rules
 		[Test]
 		public void Inspector_Draws()
 		{
-			if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
-				Assert.Ignore("Windows need a graphics device.");
+			TestUtils.RequireWindows();
 
 			AddRule(_asset, "utf8", typeof(MaxLength));
 			AddRule(_asset, "utf8", typeof(IsNotEmpty));
