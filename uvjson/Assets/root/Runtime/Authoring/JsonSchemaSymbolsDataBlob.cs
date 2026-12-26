@@ -3,16 +3,19 @@ using System.Runtime.InteropServices;
 using Saesentsessis.Json.Schema.Utils;
 using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
+using Unity.Mathematics;
 using UnityEngine;
 
 namespace Saesentsessis.Json.Schema.Authoring
 {
 	/// <summary>
-	/// Data blob layout:
-	/// 4 bytes - names.Length
-	/// 8 * names.Length bytes - names
-	/// Utf8 encoded string containing all names sequentially
+	/// The names in the <c>#anchor</c>s and <c>#ref</c>s of a schema file, which the schema itself doesn't need. The names of its
+	/// properties are in the schema (<see cref="Runtime.NativeJsonSchema.Keys"/>).
 	/// </summary>
+	/// <remarks>
+	/// Layout: how many names and named nodes there are (4 bytes each), the ranges of the names (8 each), the nodes' indices and
+	/// the hashes of their names (8 each), and the UTF-8 text, where names can share parts.
+	/// </remarks>
 	public sealed class JsonSchemaSymbolsDataBlob : ScriptableObject, ISerializationCallbackReceiver
 	{
 		[SerializeField, HideInInspector] private byte[] data;
@@ -65,14 +68,16 @@ namespace Saesentsessis.Json.Schema.Authoring
 			var bytePtr = (byte*)_dataHandle.AddrOfPinnedObject().ToPointer();
 			
 			var nameCount = *(int*)bytePtr;
+			var nodeNameCount = ((int*)bytePtr)[1];
 			bytePtr += sizeof(int) * 2;
 
 			var rangesByteSize = sizeof(RangeInt) * nameCount;
-			var stringPtr = bytePtr + rangesByteSize;
+			var nodeNames = (int2*)(bytePtr + rangesByteSize);
+			var stringPtr = (byte*)(nodeNames + nodeNameCount);
 			
 			var nameHashToRangeMap = new NativeHashMap<int, RangeInt>(nameCount, allocator);
 
-			var stringLength = data.Length - rangesByteSize - sizeof(int) * 2;
+			var stringLength = data.Length - (int)(stringPtr - (byte*)_dataHandle.AddrOfPinnedObject());
 			var utf8String = NativeArrayUnsafeUtility.ConvertExistingDataToNativeArray<byte>(stringPtr, stringLength, Allocator.None);
 			
 #if ENABLE_UNITY_COLLECTIONS_CHECKS
@@ -88,11 +93,21 @@ namespace Saesentsessis.Json.Schema.Authoring
 				nameHashToRangeMap.Add(StringUtils.CalculateFNV1aHash(span), range);
 			}
 
-			_symbols = new NativeJsonSchemaSymbols(nameHashToRangeMap, utf8String.AsReadOnly());
+			var nodeToRangeMap = new NativeHashMap<int, RangeInt>(nodeNameCount, allocator);
+
+			for (var i = 0; i < nodeNameCount; i++)
+			{
+				if (nameHashToRangeMap.TryGetValue(nodeNames[i].y, out var range))
+					nodeToRangeMap.Add(nodeNames[i].x, range);
+			}
+
+			_symbols = new NativeJsonSchemaSymbols(nameHashToRangeMap, nodeToRangeMap, utf8String.AsReadOnly());
 		}
 		
 		internal void InjectData(byte[] compiledData)
 		{
+			// The next read builds the symbols from the new data
+			Dispose();
 			data = compiledData;
 		}
 		

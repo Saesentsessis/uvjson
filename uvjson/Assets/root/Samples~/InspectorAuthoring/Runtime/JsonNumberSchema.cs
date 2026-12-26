@@ -10,8 +10,10 @@ namespace Saesentsessis.Json.Schema.Authoring
 
 		[SerializeField, HideInInspector] private long min;
 		[SerializeField, HideInInspector] private long max;
+		[SerializeField, HideInInspector] private bool nullable;
 
 		public JsonSchemaType Type => JsonSchemaType.Number;
+		public bool IsNullable => nullable;
 		public JsonNumberOptions Options => options;
 		public long Min => min;
 		public long Max => max;

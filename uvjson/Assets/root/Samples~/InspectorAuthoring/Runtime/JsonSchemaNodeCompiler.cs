@@ -1,11 +1,11 @@
 ﻿using System;
 using System.Runtime.InteropServices;
-using Saesentsessis.Json.Schema.Runtime;
+using System.Text;
+using Saesentsessis.Json.Schema.Compiler;
 using Saesentsessis.Json.Schema.Utils;
 using Unity.Collections;
-#if UNITY_6000_0_OR_NEWER
-using EntityId = UnityEngine.EntityId;
-#else
+using UnityEngine;
+#if UNITY_6000_0_OR_NEWER == false
 using EntityId = System.Int32;
 #endif
 
@@ -17,89 +17,46 @@ namespace Saesentsessis.Json.Schema.Authoring
 		public static NativeJsonSchema Compile(IJsonSchemaNode schema, EntityId id, Allocator allocator,
 			NativeHashMap<EntityId, int> entityNodeMap = default)
 		{
-			NativeArray<RuntimeJsonSchemaNode> nodes;
-			NativeArray<RuntimeJsonSchemaProperty> properties = default;
+			if (schema is JsonReferenceSchema)
+				throw new ArgumentException("Schema can't start with a reference to another schema.");
 
-			switch (schema)
+			var shared = new SharedContext(8, 4);
+			var managed = new ManagedContext(4);
+
+			try
 			{
-				case JsonBooleanSchema:
-					nodes = new NativeArray<RuntimeJsonSchemaNode>(1, allocator,
-						NativeArrayOptions.UninitializedMemory);
-					nodes[0] = RuntimeJsonSchemaNode.CreateBoolean();
+				var rootLocalId = shared.NextUnresolvedId--;
+				managed.InstanceToLocalMap.Add(id, rootLocalId);
+				managed.ActiveStack.Add(rootLocalId);
 
-					break;
-				case JsonNumberSchema numberSchema:
-					nodes = new NativeArray<RuntimeJsonSchemaNode>(1, allocator,
-						NativeArrayOptions.UninitializedMemory);
-					nodes[0] =
-						RuntimeJsonSchemaNode.CreateNumber(numberSchema.Options, numberSchema.Min, numberSchema.Max);
+				var rootIndex = StepProperty(schema, ref shared, ref managed);
 
-					break;
-				case JsonStringSchema stringSchema:
-					nodes = new NativeArray<RuntimeJsonSchemaNode>(1, allocator,
-						NativeArrayOptions.UninitializedMemory);
-					nodes[0] = RuntimeJsonSchemaNode.CreateString(stringSchema.Options, stringSchema.MinLength, stringSchema.MaxLength);
+				shared.LocalToNodeIndexMap.Add(rootLocalId, rootIndex);
 
-					break;
-				case JsonArraySchema arraySchema:
-					var shared = new SharedContext(4, 4);
-					var managed = new ManagedContext(4);
+				ResolveNullableCopies(ref shared);
+				ResolveLocalReferences(ref shared);
+				ResolveUniqueKeys(ref shared);
 
-					var rootLocalId = shared.NextUnresolvedId--;
-					managed.InstanceToLocalMap.Add(id, rootLocalId);
-					managed.ActiveStack.Add(rootLocalId);
+				// The root is the last node, but nullable copies of others may have come after it
+				if (rootIndex != shared.Nodes.Length - 1)
+				{
+					var root = shared.Nodes[rootIndex];
+					shared.Nodes.Add(root);
+				}
 
-					var rootIndex = StepArray(arraySchema, ref shared, ref managed);
+				if (entityNodeMap.IsCreated)
+					ExtractMapping(entityNodeMap, ref shared, ref managed);
 
-					shared.LocalToNodeIndexMap.Add(rootLocalId, rootIndex);
+				var properties = shared.Properties.AsArray();
+				var keys = SchemaTextCompactor.CompactKeys(properties, shared.Keys.AsArray(), Allocator.Temp);
 
-					ResolveLocalReferences(ref shared);
-
-					nodes = shared.Nodes.ToArray(allocator);
-					properties = shared.Properties.Length > 0 ? shared.Properties.ToArray(allocator) : default;
-
-					if (entityNodeMap.IsCreated)
-						ExtractMapping(entityNodeMap, ref shared, ref managed);
-
-					shared.Dispose();
-					managed.Dispose();
-
-					break;
-				case JsonObjectSchema objectSchema:
-					shared = new SharedContext(8, 4);
-					managed = new ManagedContext(4);
-
-					rootLocalId = shared.NextUnresolvedId--;
-					managed.InstanceToLocalMap.Add(id, rootLocalId);
-					managed.ActiveStack.Add(rootLocalId);
-
-					rootIndex = StepObject(objectSchema, ref shared, ref managed);
-
-					shared.LocalToNodeIndexMap.Add(rootLocalId, rootIndex);
-
-					ResolveLocalReferences(ref shared);
-
-					nodes = shared.Nodes.ToArray(allocator);
-					properties = shared.Properties.Length > 0 ? shared.Properties.ToArray(allocator) : default;
-
-					if (entityNodeMap.IsCreated)
-						ExtractMapping(entityNodeMap, ref shared, ref managed);
-
-					shared.Dispose();
-					managed.Dispose();
-
-					break;
-				case JsonReferenceSchema:
-					throw new ArgumentException("Schema can't start with a reference to another schema.");
-				default:
-					nodes = new NativeArray<RuntimeJsonSchemaNode>(1, allocator,
-						NativeArrayOptions.UninitializedMemory);
-					nodes[0] = RuntimeJsonSchemaNode.CreateNull();
-
-					break;
+				return new NativeJsonSchema(shared.Nodes.AsArray(), properties, keys, allocator);
 			}
-
-			return new NativeJsonSchema(nodes, properties);
+			finally
+			{
+				shared.Dispose();
+				managed.Dispose();
+			}
 		}
 
 		private static int StepProperty(IJsonSchemaNode node, ref SharedContext sharedCtx,
@@ -109,6 +66,9 @@ namespace Saesentsessis.Json.Schema.Authoring
 
 			switch (node)
 			{
+				case JsonAnySchema:
+					runtimeSchema = RuntimeJsonSchemaNode.Any;
+					break;
 				case JsonBooleanSchema:
 					runtimeSchema = RuntimeJsonSchemaNode.Boolean;
 					break;
@@ -124,114 +84,131 @@ namespace Saesentsessis.Json.Schema.Authoring
 				case JsonObjectSchema objectSchema:
 					return StepObject(objectSchema, ref sharedCtx, ref managedCtx);
 				case JsonReferenceSchema referenceSchema:
-					return StepReference(referenceSchema, ref sharedCtx, ref managedCtx);
+					var nodeIndex = StepReference(referenceSchema, ref sharedCtx, ref managedCtx);
+					return node.IsNullable ? GetOrAddNullable(nodeIndex, ref sharedCtx) : nodeIndex;
 				default:
-					runtimeSchema = RuntimeJsonSchemaNode.Null;
-					break;
+					// TryFindError reports it with its place
+					throw new ArgumentException("A value has no type.");
 			}
 
-			if (sharedCtx.NodeIndexMap.TryGetValue(runtimeSchema, out var nodeIndex))
-				return nodeIndex;
-
-			nodeIndex = sharedCtx.Nodes.Length;
-			sharedCtx.Nodes.Add(runtimeSchema);
-			sharedCtx.NodeIndexMap.Add(runtimeSchema, nodeIndex);
-
-			return nodeIndex;
+			return GetOrAddNode(runtimeSchema.WithNullable(node.IsNullable), ref sharedCtx);
 		}
 
 		private static int StepArray(JsonArraySchema array, ref SharedContext sharedCtx, ref ManagedContext managedCtx)
 		{
 			var elementIndex = StepProperty(array.Element, ref sharedCtx, ref managedCtx);
 
-			var runtimeSchema = RuntimeJsonSchemaNode.CreateArray(elementIndex, array.EnforceUniqueElements);
+			var runtimeSchema = RuntimeJsonSchemaNode.CreateArray(elementIndex, array.EnforceUniqueElements,
+				AddUniqueKey(array, ref sharedCtx)).WithNullable(array.IsNullable);
 
-			if (sharedCtx.NodeIndexMap.TryGetValue(runtimeSchema, out var nodeIndex))
-				return nodeIndex;
-
-			nodeIndex = sharedCtx.Nodes.Length;
-			sharedCtx.Nodes.Add(runtimeSchema);
-			sharedCtx.NodeIndexMap.Add(runtimeSchema, nodeIndex);
-
-			return nodeIndex;
+			return GetOrAddNode(runtimeSchema, ref sharedCtx);
 		}
 
 		private static int StepObject(JsonObjectSchema obj, ref SharedContext sharedCtx, ref ManagedContext managedCtx)
 		{
-			var hash = FNV1aHash.Default;
-
 			var localProperties = new NativeArray<RuntimeJsonSchemaProperty>(obj.TotalPropertyCount, Allocator.Temp,
 				NativeArrayOptions.UninitializedMemory);
-
-			var propertyCount = sharedCtx.Properties.Length;
 
 			var localIndex = 0;
 			foreach (var property in obj.Required)
 			{
-				var propertyHash = 0;
-
-				if (string.IsNullOrEmpty(property.Key) == false)
-					propertyHash = StringUtils.CalculateFNV1aHash(property.Key);
-
-				var runtimeProperty = localProperties[localIndex++] = new RuntimeJsonSchemaProperty(
-					propertyHash,
-					StepProperty(property.Value, ref sharedCtx, ref managedCtx)
-				);
-
-				hash.Combine(runtimeProperty.GetHashCode());
-				hash.Combine(runtimeProperty.NodeIndex);
+				localProperties[localIndex++] = CreateProperty(property.Key,
+					StepProperty(property.Value, ref sharedCtx, ref managedCtx), ref sharedCtx);
 			}
 
 			foreach (var property in obj.Optional)
 			{
-				var propertyHash = 0;
-
-				if (string.IsNullOrEmpty(property.Key) == false)
-					propertyHash = StringUtils.CalculateFNV1aHash(property.Key);
-
-				var runtimeProperty = localProperties[localIndex++] = new RuntimeJsonSchemaProperty(
-					propertyHash,
-					StepProperty(property.Value, ref sharedCtx, ref managedCtx)
-				);
-
-				hash.Combine(runtimeProperty.GetHashCode());
-				hash.Combine(runtimeProperty.NodeIndex);
+				localProperties[localIndex++] = CreateProperty(property.Key,
+					StepProperty(property.Value, ref sharedCtx, ref managedCtx), ref sharedCtx);
 			}
 
-			hash.Combine(obj.RequiredPropertyCount);
-			hash.Combine(obj.OptionalPropertyCount);
-			hash.Combine(obj.AllowAdditionalProperties ? 1 : -1);
-
-			// Fast Path:
-			// If properties length has changed - one or more child properties was new. Thus, the parent must be new.
-			// Alternatively, if the hash exists inside object map, it's a known duplicate.
-			if (propertyCount == sharedCtx.Properties.Length &&
-			    sharedCtx.ObjectIndexMap.TryGetValue(hash, out var nodeIndex))
-			{
-				localProperties.Dispose();
-				return nodeIndex;
-			}
-
-			// Otherwise, we found a unique object schema.
-			var propertyIndex = sharedCtx.Properties.Length;
-			sharedCtx.Properties.AddRange(localProperties);
-
-			nodeIndex = sharedCtx.Nodes.Length;
-			var runtimeSchema = RuntimeJsonSchemaNode.CreateObject(propertyIndex, obj.RequiredPropertyCount,
-				obj.OptionalPropertyCount, obj.AllowAdditionalProperties);
-
-			sharedCtx.Nodes.Add(runtimeSchema);
-			sharedCtx.ObjectIndexMap.Add(hash, nodeIndex);
+			var nodeIndex = GetOrAddObject(localProperties, obj.RequiredPropertyCount, obj.OptionalPropertyCount,
+				obj.AllowAdditionalProperties, obj.IsNullable, ref sharedCtx);
 
 			localProperties.Dispose();
 			return nodeIndex;
+		}
+
+		// The same node, but null is accepted too. The node itself stays: others can refer to it
+		private static int GetOrAddNullable(int nodeIndex, ref SharedContext sharedCtx)
+		{
+			if (nodeIndex >= 0)
+			{
+				var node = sharedCtx.Nodes[nodeIndex];
+				return node.Type == JsonSchemaType.Any ? nodeIndex : GetOrAddNode(node.WithNullable(true), ref sharedCtx);
+			}
+
+			var localId = sharedCtx.NextUnresolvedId--;
+			sharedCtx.LocalToNodeIndexMap.Add(localId, nodeIndex);
+			sharedCtx.NullableCopies.Add(localId);
+			return localId;
+		}
+
+		// Nullable twice is the same as once, so each one is first followed to a node that isn't one of these copies
+		private static void ResolveNullableCopies(ref SharedContext sharedCtx)
+		{
+			var sources = new NativeArray<int>(sharedCtx.NullableCopies.Length, Allocator.Temp);
+
+			for (var i = 0; i < sources.Length; i++)
+				sources[i] = ResolveNodeIndex(sharedCtx.NullableCopies[i], ref sharedCtx);
+
+			for (var i = 0; i < sources.Length; i++)
+				sharedCtx.LocalToNodeIndexMap[sharedCtx.NullableCopies[i]] = GetOrAddNullable(sources[i], ref sharedCtx);
+
+			sources.Dispose();
+		}
+
+		private static int GetOrAddNode(in RuntimeJsonSchemaNode node, ref SharedContext sharedCtx)
+		{
+			if (sharedCtx.NodeIndexMap.TryGetValue(node, out var nodeIndex))
+				return nodeIndex;
+
+			nodeIndex = sharedCtx.Nodes.Length;
+			sharedCtx.Nodes.Add(node);
+			sharedCtx.NodeIndexMap.Add(node, nodeIndex);
+
+			return nodeIndex;
+		}
+
+		/// <param name="properties">The required ones first.</param>
+		private static int GetOrAddObject(in NativeArray<RuntimeJsonSchemaProperty> properties, int requiredCount,
+			int optionalCount, bool allowAdditional, bool isNullable, ref SharedContext sharedCtx)
+		{
+			var hash = FNV1aHash.Default;
+
+			foreach (var property in properties)
+			{
+				hash.Combine(property.KeyOffset);
+				hash.Combine(property.NodeIndex);
+			}
+
+			hash.Combine(requiredCount);
+			hash.Combine(optionalCount);
+			hash.Combine(allowAdditional ? 1 : -1);
+			hash.Combine(isNullable ? 1 : -1);
+
+			if (sharedCtx.ObjectIndexMap.TryGetValue(hash, out var nodeIndex))
+				return nodeIndex;
+
+			nodeIndex = sharedCtx.Nodes.Length;
+			sharedCtx.Nodes.Add(RuntimeJsonSchemaNode.CreateObject(sharedCtx.Properties.Length, requiredCount, optionalCount,
+				allowAdditional).WithNullable(isNullable));
+			sharedCtx.Properties.AddRange(properties);
+			sharedCtx.ObjectIndexMap.Add(hash, nodeIndex);
+
+			return nodeIndex;
+		}
+
+		private static RuntimeJsonSchemaProperty CreateProperty(string key, int nodeIndex, ref SharedContext sharedCtx)
+		{
+			return sharedCtx.KeyTable.CreateProperty(ref sharedCtx.Keys, Encoding.UTF8.GetBytes(key ?? string.Empty), nodeIndex);
 		}
 
 		private static int StepReference(JsonReferenceSchema reference, ref SharedContext sharedCtx,
 			ref ManagedContext managedCtx)
 		{
 			if (reference.Reference == null)
-				return StepProperty(null, ref sharedCtx, ref managedCtx);
+				throw new ArgumentException("A reference is empty.");
 
 #if UNITY_6000_0_OR_NEWER
 			var entityId = reference.Reference.GetEntityId();
@@ -261,11 +238,15 @@ namespace Saesentsessis.Json.Schema.Authoring
 			{
 				ref readonly var schema = ref reference.Reference.RuntimeSchema;
 
-				var nativeCtx = new NativeContext(4, schema.Nodes, schema.Properties);
+				if (schema.IsCreated == false)
+					throw new ArgumentException($"The referenced schema \"{reference.Reference.name}\" can't be read.");
+
+				var nativeCtx = new NativeContext(4, schema.Nodes, schema.Properties, schema.Keys);
 
 				try
 				{
-					nodeIndex = StepNativeSchema(ref sharedCtx, ref nativeCtx);
+					// The root is the last node
+					nodeIndex = StepNativeNode(schema.Nodes.Length - 1, ref sharedCtx, ref nativeCtx);
 				}
 				finally
 				{
@@ -292,9 +273,7 @@ namespace Saesentsessis.Json.Schema.Authoring
 				if (property.NodeIndex >= 0)
 					continue;
 
-				var resolvedIndex = sharedCtx.LocalToNodeIndexMap[property.NodeIndex];
-
-				property = new RuntimeJsonSchemaProperty(property.GetHashCode(), resolvedIndex);
+				property = property.WithNodeIndex(ResolveNodeIndex(property.NodeIndex, ref sharedCtx));
 			}
 
 			// Resolve array element fields
@@ -307,16 +286,25 @@ namespace Saesentsessis.Json.Schema.Authoring
 				if (node.Type != JsonSchemaType.Array || node.ArrayElementSchemaIndex >= 0)
 					continue;
 
-				node = RuntimeJsonSchemaNode.CreateArray(sharedCtx.LocalToNodeIndexMap[node.ArrayElementSchemaIndex],
-					node.EnforceUniqueElements);
+				node = RuntimeJsonSchemaNode.CreateArray(ResolveNodeIndex(node.ArrayElementSchemaIndex, ref sharedCtx),
+					node.EnforceUniqueElements, node.UniquePropertyIndex).WithNullable(node.IsNullable);
 			}
+		}
+
+		// An asset whose root is a reference has the id of the next one until that is compiled. TryFindError has ruled out loops
+		private static int ResolveNodeIndex(int index, ref SharedContext sharedCtx)
+		{
+			while (index < 0)
+				index = sharedCtx.LocalToNodeIndexMap[index];
+
+			return index;
 		}
 
 		private static void ExtractMapping(NativeHashMap<EntityId, int> entityNodeMap,
 			ref SharedContext sharedCtx, ref ManagedContext managedCtx)
 		{
 			foreach (var pair in managedCtx.InstanceToLocalMap)
-				entityNodeMap[pair.Key] = sharedCtx.LocalToNodeIndexMap[pair.Value];
+				entityNodeMap[pair.Key] = ResolveNodeIndex(pair.Value, ref sharedCtx);
 		}
 
 		[StructLayout(LayoutKind.Sequential)]
@@ -324,18 +312,26 @@ namespace Saesentsessis.Json.Schema.Authoring
 		{
 			public NativeList<RuntimeJsonSchemaNode> Nodes;
 			public NativeList<RuntimeJsonSchemaProperty> Properties;
+			public NativeList<byte> Keys;
+			public SchemaKeyTable KeyTable;
 			public NativeHashMap<RuntimeJsonSchemaNode, int> NodeIndexMap;
 			public NativeHashMap<FNV1aHash, int> ObjectIndexMap;
 			public NativeHashMap<int, int> LocalToNodeIndexMap;
+
+			/// <summary>The ids of the nullable copies of nodes that weren't known yet.</summary>
+			public NativeList<int> NullableCopies;
 			public int NextUnresolvedId;
 
 			public SharedContext(int capacity, int mapCapacity, Allocator allocator = Allocator.Temp)
 			{
 				Nodes = new NativeList<RuntimeJsonSchemaNode>(capacity, allocator);
 				Properties = new NativeList<RuntimeJsonSchemaProperty>(capacity, allocator);
+				Keys = new NativeList<byte>(capacity, allocator);
+				KeyTable = new SchemaKeyTable(mapCapacity, allocator);
 				NodeIndexMap = new NativeHashMap<RuntimeJsonSchemaNode, int>(mapCapacity, allocator);
 				ObjectIndexMap = new NativeHashMap<FNV1aHash, int>(mapCapacity, allocator);
 				LocalToNodeIndexMap = new NativeHashMap<int, int>(mapCapacity, allocator);
+				NullableCopies = new NativeList<int>(mapCapacity, allocator);
 				NextUnresolvedId = -1;
 			}
 
@@ -343,9 +339,12 @@ namespace Saesentsessis.Json.Schema.Authoring
 			{
 				Nodes.Dispose();
 				Properties.Dispose();
+				Keys.Dispose();
+				KeyTable.Dispose();
 				NodeIndexMap.Dispose();
 				ObjectIndexMap.Dispose();
 				LocalToNodeIndexMap.Dispose();
+				NullableCopies.Dispose();
 			}
 		}
 

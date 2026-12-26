@@ -3,11 +3,14 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using NUnit.Framework;
-using Saesentsessis.Json.Schema;
-using Saesentsessis.Json.Schema.Validation.Core;
+using Saesentsessis.Json.Schema.Results;
+using Saesentsessis.Json.Schema.Utils;
+using Saesentsessis.Json.Schema.Validation.Core.Characters;
+using Saesentsessis.Json.Schema.Validation.Core.Validators;
 using Unity.Burst;
 using Unity.Collections.LowLevel.Unsafe;
 using Unity.Jobs;
+using UnityEngine;
 
 namespace Saesentsessis.Tests.Editor.Json.Schema
 {
@@ -245,6 +248,111 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 			// Both verdicts occur, so the generator can't have degenerated
 			Assert.That(ends.Count(end => end >= 0), Is.GreaterThan(cases.Count / 10));
 			Assert.That(ends.Count(end => end < 0), Is.GreaterThan(cases.Count / 10));
+		}
+
+		/// <summary>
+		/// <see cref="JsonScanner{TUnits}.ScanDecimalWindow"/> (Burst) against the scalar decimal scan (managed): the same
+		/// end and parts, or -1 only where it may give up: an invalid number, or one that doesn't end inside the window.
+		/// </summary>
+		[Test]
+		public void ScanDecimalWindow_MatchesScalarScan([Values(false, true)] bool utf16)
+		{
+			// The sign is consumed before a decimal is scanned
+			var cases = NumberCases().Select(text => text.TrimStart('-'))
+				.Where(text => text.Length > 0)
+				.Select(text => text.PadRight(Window))
+				.ToList();
+
+			var bytesPerUnit = utf16 ? 2 : 1;
+			var starts = new int[cases.Count];
+			var encoded = new List<byte>();
+
+			for (var i = 0; i < cases.Count; i++)
+			{
+				starts[i] = encoded.Count;
+				encoded.AddRange(utf16 ? Encoding.Unicode.GetBytes(cases[i]) : Encoding.UTF8.GetBytes(cases[i]));
+			}
+
+			var data = encoded.ToArray();
+			var ends = new int[cases.Count];
+			var parts = new JsonDecimalParts[cases.Count];
+			var state = new int[2];
+			var taken = 0;
+
+			fixed (byte* dataPtr = data)
+			fixed (int* startsPtr = starts)
+			fixed (int* endsPtr = ends)
+			fixed (JsonDecimalParts* partsPtr = parts)
+			fixed (int* statePtr = state)
+			{
+				new DecimalScanJob
+				{
+					Data = dataPtr,
+					Starts = startsPtr,
+					Count = cases.Count,
+					Utf16 = utf16,
+					Ends = endsPtr,
+					Parts = partsPtr,
+					RanManaged = statePtr
+				}.Run();
+
+				Assert.AreEqual(0, state[0], "Ran as managed code: is Burst enabled?");
+
+				for (var i = 0; i < cases.Count; i++)
+				{
+					var units = dataPtr + starts[i];
+					var length = ((i + 1 < cases.Count ? starts[i + 1] : data.Length) - starts[i]) / bytesPerUnit;
+					var end = 0;
+					var result = JsonOperationResult.Succeeded;
+					RangeInt whole, fraction, exponent;
+					var valid = utf16
+						? NumberParsingUtils.ParseDecimalNumber((char*)units, length, ref end, ref result, out whole,
+							out fraction, out exponent)
+						: NumberParsingUtils.ParseDecimalNumber(units, length, ref end, ref result, out whole, out fraction,
+							out exponent);
+
+					var context = $"case {i}: '{cases[i]}'";
+
+					if (valid == false || end >= Window)
+					{
+						Assert.AreEqual(-1, ends[i], context);
+						continue;
+					}
+
+					taken++;
+					Assert.AreEqual(end, ends[i], context);
+					Assert.AreEqual(whole, parts[i].Whole, context);
+					Assert.AreEqual(fraction, parts[i].Fraction, context);
+					Assert.AreEqual(exponent, parts[i].Exponent, context);
+				}
+			}
+
+			Assert.That(taken, Is.GreaterThan(cases.Count / 10));
+		}
+
+		[BurstCompile(CompileSynchronously = true)]
+		private struct DecimalScanJob : IJob
+		{
+			[NativeDisableUnsafePtrRestriction] public byte* Data;
+			[NativeDisableUnsafePtrRestriction] public int* Starts;
+			public int Count;
+			public bool Utf16;
+			[NativeDisableUnsafePtrRestriction] public int* Ends;
+			[NativeDisableUnsafePtrRestriction] public JsonDecimalParts* Parts;
+			[NativeDisableUnsafePtrRestriction] public int* RanManaged;
+
+			public void Execute()
+			{
+				MarkManaged();
+
+				for (var i = 0; i < Count; i++)
+					Ends[i] = Utf16
+						? JsonScanner<Utf16CodeUnits>.ScanDecimalWindow(Data + Starts[i], 0, out Parts[i])
+						: JsonScanner<Utf8CodeUnits>.ScanDecimalWindow(Data + Starts[i], 0, out Parts[i]);
+			}
+
+			[BurstDiscard]
+			private void MarkManaged() => *RanManaged = 1;
 		}
 
 		// Numbers (valid and broken) followed by a terminator and padding, so the input ends anywhere from inside the

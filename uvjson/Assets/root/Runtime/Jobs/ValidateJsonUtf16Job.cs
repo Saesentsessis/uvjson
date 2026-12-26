@@ -1,4 +1,6 @@
-﻿using Unity.Burst;
+﻿using Saesentsessis.Json.Schema.Results;
+using Saesentsessis.Json.Schema.Validation;
+using Unity.Burst;
 using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
 using Unity.Jobs;
@@ -16,19 +18,17 @@ namespace Saesentsessis.Json.Schema.Jobs
 	[BurstCompile(DisableSafetyChecks = true)]
 	public unsafe struct ValidateJsonUtf16Job : IJob
 	{
-		[NativeDisableUnsafePtrRestriction]
-		[ReadOnly] public char* DataPtr;
+		[NativeDisableUnsafePtrRestriction] public char* DataPtr;
 		[WriteOnly] public NativeReference<JsonOperationResult> Result;
-		[ReadOnly] public int Length;
-		[ReadOnly] public bool CanBeEmpty;
+		public int Length;
+
+		public JsonValidationOptions Options;
 
 		public JsonValidationContext Context;
 
 		public void Execute()
 		{
-			var options = CanBeEmpty ? JsonValidationOptions.AllowEmpty : JsonValidationOptions.None;
-
-			JsonValidator.ValidateUtf16((ushort*)DataPtr, Length, options, ref Context, out *Result.GetUnsafePtrWithoutChecks());
+			JsonValidator.ValidateUtf16((ushort*)DataPtr, Length, Options, ref Context, out *Result.GetUnsafePtrWithoutChecks());
 		}
 	}
 }

@@ -3,7 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using NUnit.Framework;
-using Saesentsessis.Json.Schema;
+using Saesentsessis.Json.Schema.Results;
+using Saesentsessis.Json.Schema.Validation;
 using Unity.Collections;
 
 namespace Saesentsessis.Tests.Editor.Json.Schema
@@ -153,12 +154,13 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 			Assert.AreEqual(expected, accepted, $"Expected {(expected ? "accepted" : "rejected")}, got {verdict}.");
 		}
 
-		internal static string FindCorpus()
+		/// <summary>A git-ignored folder of the repository, found by walking up from the project; or null.</summary>
+		internal static string FindCorpus(string folder = CorpusFolder)
 		{
 			for (var directory = new DirectoryInfo(Directory.GetCurrentDirectory()); directory != null;
 			     directory = directory.Parent)
 			{
-				var candidate = Path.Combine(directory.FullName, CorpusFolder);
+				var candidate = Path.Combine(directory.FullName, folder);
 
 				if (Directory.Exists(candidate))
 					return candidate;
@@ -167,12 +169,12 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 			return null;
 		}
 
-		private static JsonOperationResult ValidateUtf8(byte[] bytes)
+		internal static JsonOperationResult ValidateUtf8(byte[] bytes)
 		{
 			var padded = new byte[bytes.Length + Padding];
 			Array.Copy(bytes, padded, bytes.Length);
 
-			var context = new JsonValidationContext(JsonValidationContext.DefaultMaxDepth, Allocator.Temp);
+			var context = new JsonValidationContext(JsonValidationContext.DefaultMaxDepth, Allocator.Persistent);
 
 			try
 			{
@@ -187,12 +189,12 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 			}
 		}
 
-		private static JsonOperationResult ValidateUtf16(string text)
+		internal static JsonOperationResult ValidateUtf16(string text)
 		{
 			var padded = new char[text.Length + Padding];
 			text.CopyTo(0, padded, 0, text.Length);
 
-			var context = new JsonValidationContext(JsonValidationContext.DefaultMaxDepth, Allocator.Temp);
+			var context = new JsonValidationContext(JsonValidationContext.DefaultMaxDepth, Allocator.Persistent);
 
 			try
 			{

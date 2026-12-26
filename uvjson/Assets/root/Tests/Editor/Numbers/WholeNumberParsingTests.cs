@@ -4,9 +4,10 @@ using System.Diagnostics;
 using System.IO;
 using System.Text;
 using NUnit.Framework;
-using Saesentsessis.Json.Schema;
 using Saesentsessis.Json.Schema.Jobs;
+using Saesentsessis.Json.Schema.Results;
 using Saesentsessis.Json.Schema.Utils;
+using Saesentsessis.Json.Schema.Validation;
 using Unity.Burst;
 using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
@@ -189,7 +190,6 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 			var job = new ValidateJsonUtf8Job
 			{
 				DataPtr = utf8Buffer.Ptr,
-				CanBeEmpty = false,
 				Length = utf8Buffer.ElementLength,
 				Result = result,
 				Context = context
@@ -265,7 +265,7 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 		public MemoryBuffer(int count, int alignment, int padding, Allocator allocator)
 		{
 			var byteSize = (long)sizeof(T) * count + padding;
-			_ptr = UnsafeUtility.Malloc(byteSize, alignment, Allocator.TempJob);
+			_ptr = UnsafeUtility.Malloc(byteSize, alignment, allocator);
 			_elementLength = count;
 			_byteSize = (int)byteSize;
 			_allocator = allocator;

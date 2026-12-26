@@ -3,7 +3,7 @@ using System.Globalization;
 using System.Numerics;
 using System.Text;
 using NUnit.Framework;
-using Saesentsessis.Json.Schema;
+using Saesentsessis.Json.Schema.Results;
 using Saesentsessis.Json.Schema.Utils;
 
 namespace Saesentsessis.Tests.Editor.Json.Schema
@@ -55,6 +55,60 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 			}
 		}
 
+		/// <summary>
+		/// 16 to 19 significant digits: rounded once to a double, then once by the scaling, so within one unit in the
+		/// last place, and exactly the nearest double without a fraction or exponent.
+		/// </summary>
+		[Test]
+		public void LongMantissa_RoundsOnceBeforeScaling([Values(false, true)] bool utf16)
+		{
+			var random = new Random(20261224);
+
+			for (var i = 0; i < 20000; i++)
+			{
+				var digits = RandomDigits(random, 16 + random.Next(4));
+				var integerDigits = 1 + random.Next(digits.Length);
+				var text = integerDigits == digits.Length ? digits : digits.Substring(0, integerDigits) + "." + digits.Substring(integerDigits);
+				var distance = Math.Abs(BitConverter.DoubleToInt64Bits(Parse(text, utf16)) - BitConverter.DoubleToInt64Bits(NearestDouble(text)));
+
+				Assert.That(distance, Is.LessThanOrEqualTo(integerDigits == digits.Length ? 0 : 1), text);
+			}
+		}
+
+		/// <summary>20 digits and more don't fit a 64-bit integer; leading zeros count as digits here.</summary>
+		[Test]
+		public void VeryLongMantissa_StaysClose([Values(false, true)] bool utf16)
+		{
+			var random = new Random(20261225);
+
+			for (var i = 0; i < 5000; i++)
+			{
+				var digits = RandomDigits(random, 20 + random.Next(40));
+				var integerDigits = 1 + random.Next(digits.Length);
+				var text = random.Next(3) == 0
+					? "0." + new string('0', random.Next(12)) + digits
+					: digits.Substring(0, integerDigits) + "." + digits.Substring(integerDigits) + "0";
+				var expected = NearestDouble(text);
+
+				Assert.That(Math.Abs(Parse(text, utf16) - expected) / expected, Is.LessThanOrEqualTo(1e-15), text);
+			}
+		}
+
+		[TestCase("0.0000000000000000012345", 1.2345e-18)]
+		[TestCase("9999999999999999999", 1e19)]
+		[TestCase("9223372036854775809", 9223372036854775808.0)]
+		[TestCase("1e0001", 10.0)]
+		[TestCase("1e-1000", 0.0)]
+		[TestCase("1e-99999999999999999999", 0.0)]
+		[TestCase("1e1000", double.PositiveInfinity)]
+		[TestCase("1e99999999999999999999", double.PositiveInfinity)]
+		[TestCase("1.7976931348623157e308", double.MaxValue)]
+		[TestCase("179769313486231570000e288", double.MaxValue)]
+		[TestCase("1.7976931348623158e308", double.MaxValue)]
+		[TestCase("1.7976931348623159e308", double.PositiveInfinity)]
+		[TestCase("1.8e308", double.PositiveInfinity)]
+		[TestCase("1000000000000000000e-340", 1e-322)]
+		[TestCase("0.00000000000000000000000000000000000000000000000001e350", 1e300)]
 		[TestCase("0", 0.0)]
 		[TestCase("0e999", 0.0)]
 		[TestCase("0.000e-999", 0.0)]
@@ -66,6 +120,16 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 		{
 			Assert.That(Parse(text, false), Is.EqualTo(expected));
 			Assert.That(Parse(text, true), Is.EqualTo(expected));
+		}
+
+		[Test]
+		public void HundredsOfDigits_CountTowardsTheMagnitude([Values(false, true)] bool utf16)
+		{
+			var zeros = new string('0', 320);
+
+			Assert.That(Parse("1" + zeros, utf16), Is.EqualTo(double.PositiveInfinity));
+			Assert.That(Parse("1" + zeros + "e-300", utf16), Is.EqualTo(1e20).Within(1e5));
+			Assert.That(Parse("0." + zeros + "1e321", utf16), Is.EqualTo(1.0));
 		}
 
 		[Test]
@@ -168,6 +232,17 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 				length++;
 
 			return length;
+		}
+
+		private static string RandomDigits(Random random, int count)
+		{
+			var builder = new StringBuilder();
+			builder.Append((char)('1' + random.Next(9)));
+
+			while (builder.Length < count)
+				builder.Append((char)('0' + random.Next(10)));
+
+			return builder.ToString();
 		}
 
 		/// <summary>Up to 15 significant digits, a decimal point anywhere, and an optional exponent.</summary>

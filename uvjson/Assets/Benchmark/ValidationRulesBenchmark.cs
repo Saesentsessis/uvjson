@@ -1,7 +1,7 @@
 ﻿using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using Saesentsessis.Json.Schema;
+using Saesentsessis.Json.Schema.Results;
 using Saesentsessis.Json.Schema.Validation;
 using Unity.Collections;
 using Unity.Mathematics;

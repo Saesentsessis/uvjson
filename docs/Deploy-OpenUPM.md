@@ -28,7 +28,7 @@ When your package is distributed, you can install it into any Unity project.
 - Run the command
 
   ```bash
-  openupm add Unity Validator for JSON
+  openupm add com.saesentsessis.uvjson
   ```
 
 ### Alternative manual installation

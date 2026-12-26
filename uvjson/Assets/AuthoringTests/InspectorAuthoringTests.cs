@@ -1,11 +1,13 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using NUnit.Framework;
 using Saesentsessis.Json.Schema;
 using Saesentsessis.Json.Schema.Authoring;
+using Saesentsessis.Json.Schema.Results;
 using Saesentsessis.Json.Schema.Utils;
+using Saesentsessis.Json.Schema.Validation;
 using Unity.Collections;
 using UnityEditor;
 using UnityEngine;
@@ -16,7 +18,7 @@ namespace Saesentsessis.Tests.Editor.Json.Schema.Authoring
 	/// The "Inspector Authoring" sample: schemas built through the Inspector's serialized properties compile to the
 	/// same runtime schema as the equivalent <c>.uvjsonschema</c> text.
 	/// </summary>
-	public class InspectorAuthoringTests
+	public partial class InspectorAuthoringTests
 	{
 		private readonly List<JsonSchemaDescriptorAsset> _assets = new();
 
@@ -46,11 +48,11 @@ namespace Saesentsessis.Tests.Editor.Json.Schema.Authoring
 					SetNode(value, new JsonArraySchema());
 					SetNode(value.FindPropertyRelative("element"), new JsonStringSchema());
 				});
-				AddProperty(root, "optional", "nothing", _ => { });
+				AddProperty(root, "optional", "anything", value => SetNode(value, new JsonAnySchema()));
 			});
 
 			const string text = "{ \"count\": #number(min: 0, max: 100), \"ratio\": #decimal(min: -1.5, max: 2.5), " +
-			                    "\"enabled\": #bool, \"tags\": [ #string ], #optional \"nothing\": #null }";
+			                    "\"enabled\": #bool, \"tags\": [ #string ], #optional \"anything\": #any }";
 
 			using var expected = TestUtils.CompileSchema(text);
 
@@ -63,12 +65,77 @@ namespace Saesentsessis.Tests.Editor.Json.Schema.Authoring
 		[TestCase("{\"name\":\"a\",\"id\":1}", JsonOperationError.None)]
 		[TestCase("{\"id\":1}", JsonOperationError.None)]
 		[TestCase("{\"name\":\"a\"}", JsonOperationError.MissingRequiredFields)]
-		[TestCase("{\"id\":1,\"other\":2}", JsonOperationError.InvalidObjectSchema)]
+		[TestCase("{\"id\":1,\"other\":2}", JsonOperationError.UndeclaredObjectKey)]
 		public void Object_ValidatesDocuments(string json, JsonOperationError expected)
 		{
 			var asset = CreateRecordAsset(false);
 
 			Assert.AreEqual(expected, Validate(asset, json));
+		}
+
+		[TestCase("\"ab\"", JsonOperationError.StringLengthOutOfRange)]
+		[TestCase("\"abc\"", JsonOperationError.None)]
+		[TestCase("\"abcdef\"", JsonOperationError.StringLengthOutOfRange)]
+		public void StringLimits_AreEnforced(string json, JsonOperationError expected)
+		{
+			var asset = CreateAsset(root =>
+			{
+				SetNode(root, new JsonStringSchema());
+				root.FindPropertyRelative("options").intValue = (int)JsonStringOptions.InRange;
+				root.FindPropertyRelative("min").uintValue = 3;
+				root.FindPropertyRelative("max").uintValue = 5;
+			});
+
+			Assert.AreEqual(expected, Validate(asset, json));
+		}
+
+		// "qutebzyb" has the same 32-bit hash as "email"
+		[Test]
+		public void Keys_AreMatchedByText()
+		{
+			var asset = CreateAsset(root =>
+			{
+				SetNode(root, new JsonObjectSchema());
+				AddProperty(root, "required", "email", value => SetNode(value, new JsonBooleanSchema()));
+			});
+
+			Assert.AreEqual(JsonOperationError.None, Validate(asset, "{\"email\":true}"));
+			Assert.AreEqual(JsonOperationError.UndeclaredObjectKey, Validate(asset, "{\"qutebzyb\":true}"));
+		}
+
+		// The Inspector's text is the key itself, not its JSON spelling
+		[TestCase("my key", "{'my key':VALUE}")]
+		[TestCase("a'b", "{'a^'b':VALUE}")]
+		[TestCase("a^b", "{'a^^b':VALUE}")]
+		[TestCase("1st", "{'1st':VALUE}")]
+		[TestCase("", "{'':VALUE}")]
+		[TestCase("@43a@43b", "{'@43a@43b':VALUE}")]
+		[TestCase("@43a@43b", "{'^u043a^u043b':VALUE}")]
+		public void AnyKey_IsMatched(string key, string json)
+		{
+			static string Raw(string text) => text.Replace('\'', '"').Replace('^', '\\').Replace("@43a", "\u043a").Replace("@43b", "\u043b");
+
+			var asset = CreateAsset(root =>
+			{
+				SetNode(root, new JsonObjectSchema());
+				AddProperty(root, "optional", Raw(key), value => SetNode(value, new JsonBooleanSchema()));
+			});
+
+			// Also long enough for the two-stage validator
+			foreach (var padding in new[] { "", new string(' ', 200) })
+			{
+				Assert.AreEqual(JsonOperationError.None, Validate(asset, Raw(json).Replace("VALUE", "true") + padding));
+				Assert.AreEqual(JsonOperationError.ValueIsNotABoolean, Validate(asset, Raw(json).Replace("VALUE", "1") + padding));
+			}
+		}
+
+		[Test]
+		public void ScalarRoot_Validates()
+		{
+			var asset = CreateAsset(root => SetNode(root, new JsonBooleanSchema()));
+
+			Assert.AreEqual(JsonOperationError.None, Validate(asset, "true"));
+			Assert.AreEqual(JsonOperationError.ValueIsNotABoolean, Validate(asset, "1"));
 		}
 
 		[Test]
@@ -166,7 +233,7 @@ namespace Saesentsessis.Tests.Editor.Json.Schema.Authoring
 
 			CollectionAssert.AreEquivalent(new[]
 			{
-				nameof(JsonArraySchema), nameof(JsonBooleanSchema), nameof(JsonNumberSchema), nameof(JsonObjectSchema),
+				nameof(JsonAnySchema), nameof(JsonArraySchema), nameof(JsonBooleanSchema), nameof(JsonNumberSchema), nameof(JsonObjectSchema),
 				nameof(JsonReferenceSchema), nameof(JsonStringSchema)
 			}, names);
 		}
@@ -214,7 +281,7 @@ namespace Saesentsessis.Tests.Editor.Json.Schema.Authoring
 			property.FindPropertyRelative("max").longValue = max;
 		}
 
-		private static void SetReference(SerializedProperty property, JsonSchemaDescriptorAsset target)
+		private static void SetReference(SerializedProperty property, JsonSchemaDescriptor target)
 		{
 			SetNode(property, new JsonReferenceSchema());
 			property.FindPropertyRelative("reference").objectReferenceValue = target;
@@ -238,10 +305,11 @@ namespace Saesentsessis.Tests.Editor.Json.Schema.Authoring
 		private static JsonOperationError Validate(JsonSchemaDescriptor asset, string json)
 		{
 			var view = asset.RuntimeSchema.AsView();
-			var context = JsonValidationContext.ForSchema(view, JsonValidationContext.DefaultMaxDepth, Allocator.Temp);
+			var context = JsonValidationContext.ForSchema(view, JsonValidationContext.DefaultMaxDepth, Allocator.Persistent);
 
 			JsonValidator.ValidateSchemaUtf8(Encoding.UTF8.GetBytes(json), view, JsonValidationOptions.None, ref context,
 				out var result);
+			context.Dispose();
 
 			return result.ErrorCode;
 		}

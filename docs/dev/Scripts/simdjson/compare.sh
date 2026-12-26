@@ -53,8 +53,11 @@ fi
 rm -rf "$INPUTS" "$WORK/bench.xml" "$WORK/uvjson_bench.md"
 mkdir -p "$INPUTS"
 
+# Only the rows to compare (TwoStageIndexUtf8 is structural validation), or the variants the caller names
+export UVJSON_BENCHMARK_VARIANTS="${UVJSON_BENCHMARK_VARIANTS:-TwoStageIndexUtf8,TwoStageSchemaUtf8,Stage1RefillUtf8,GenericStructuralUtf8,GenericSchemaUtf8}"
+
 UVJSON_BENCHMARK=1 UVJSON_BENCHMARK_OUT="$WORK/uvjson_bench.md" UVJSON_BENCHMARK_DUMP="$INPUTS" \
-    "$UNITY" -batchmode -projectPath "$PROJECT" -runTests -testPlatform EditMode -testFilter ValidatorBenchmarks \
+    "$UNITY" -batchmode -projectPath "$PROJECT" -runTests -testPlatform EditMode -testFilter ValidatorBenchmarks.Throughput \
     -testResults "$WORK/bench.xml" -logFile "$WORK/bench.log" --burst-force-sync-compilation || true
 
 if ! grep -q 'result="Passed"' "$WORK/bench.xml" 2>/dev/null; then
@@ -63,7 +66,14 @@ if ! grep -q 'result="Passed"' "$WORK/bench.xml" 2>/dev/null; then
 fi
 
 # 3. simdjson on the same bytes
-"$WORK/bench.exe" "$(cygpath -w "$INPUTS")" monkey int64 strings pretty nested shortstrings decimals nonascii small \
+NAMES="monkey int64 strings pretty nested shortstrings decimals nonascii small"
+
+# simdjson's own documents, dumped only where External/simdjson-data exists
+for name in twitter citm_catalog canada; do
+    if [ -f "$INPUTS/$name.json" ]; then NAMES="$NAMES $name"; fi
+done
+
+"$WORK/bench.exe" "$(cygpath -w "$INPUTS")" $NAMES \
     > "$WORK/simdjson_bench.md"
 
 echo "uvjson:   $WORK/uvjson_bench.md"

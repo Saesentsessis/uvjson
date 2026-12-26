@@ -6,9 +6,14 @@ using System.Linq;
 using System.Text;
 using NUnit.Framework;
 using Saesentsessis.Json.Schema;
-using Saesentsessis.Json.Schema.Runtime;
-using Saesentsessis.Json.Schema.Validation.Core;
+using Saesentsessis.Json.Schema.Results;
+using Saesentsessis.Json.Schema.Validation;
+using Saesentsessis.Json.Schema.Validation.Core.Characters;
+using Saesentsessis.Json.Schema.Validation.Core.Duplicates;
+using Saesentsessis.Json.Schema.Validation.Core.Structure;
+using Saesentsessis.Json.Schema.Validation.Core.Validators;
 using Unity.Burst;
+using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
 using Unity.Jobs;
 
@@ -31,7 +36,7 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 		{
 			using var schema = TestUtils.CompileSchema(schemaText);
 
-			AssertAllMatch(schema.AsView(), json, false, MaxDepth);
+			AssertAllMatch(schema.AsView(), json, JsonValidationOptions.None, MaxDepth);
 		}
 
 		[TestCase("Data/Monkey.uvjsonschema", "Data/Monkey.json")]
@@ -39,11 +44,11 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 		[TestCase("Data/Example.uvjsonschema", null)]
 		public void Samples_EveryPrefixAndMutation_Match(string schemaPath, string jsonPath)
 		{
-			using var schema = TestUtils.CompileSchema(File.ReadAllText(TestUtils.GetPackageFilePath(schemaPath)));
+			using var schema = TestUtils.CompileSchema(File.ReadAllText(TestUtils.GetSamplePath(schemaPath)));
 			var view = schema.AsView();
 
 			foreach (var json in DifferentialInputs.PrefixesAndMutations(DifferentialInputs.ReadSample(jsonPath)))
-				AssertAllMatch(view, json, false, MaxDepth);
+				AssertAllMatch(view, json, JsonValidationOptions.None, MaxDepth);
 		}
 
 		[Test]
@@ -58,7 +63,7 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 					if (schemas.TryGetValue(schemaText, out var schema) == false)
 						schemas.Add(schemaText, schema = TestUtils.CompileSchema(schemaText));
 
-					AssertAllMatch(schema.AsView(), json, false, MaxDepth);
+					AssertAllMatch(schema.AsView(), json, JsonValidationOptions.None, MaxDepth);
 				}
 			}
 			finally
@@ -74,7 +79,7 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 			using var schema = TestUtils.CompileSchema("#flexible { \"text\": #string }");
 
 			foreach (var json in DifferentialInputs.NonAsciiAndEscapes)
-				AssertAllMatch(schema.AsView(), json, false, MaxDepth);
+				AssertAllMatch(schema.AsView(), json, JsonValidationOptions.None, MaxDepth);
 		}
 
 		[TestCase("#flexible {}", "[[[[[[1]]]]]]")]
@@ -94,8 +99,8 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 
 			for (var maxDepth = 1; maxDepth <= 8; maxDepth++)
 			{
-				AssertAllMatch(schema.AsView(), json, false, maxDepth);
-				AssertAllMatch(schema.AsView(), json, true, maxDepth);
+				AssertAllMatch(schema.AsView(), json, JsonValidationOptions.None, maxDepth);
+				AssertAllMatch(schema.AsView(), json, JsonValidationOptions.AllowEmpty, maxDepth);
 			}
 		}
 
@@ -130,11 +135,11 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 
 				foreach (var json in documents)
 				{
-					AssertAllMatch(view, json, false, MaxDepth);
+					AssertAllMatch(view, json, JsonValidationOptions.None, MaxDepth);
 
 					// With no scratch, and with room for one wide object only
-					AssertAllMatch(view, json, false, MaxDepth, 0);
-					AssertAllMatch(view, json, false, MaxDepth, (propertyCount + 63) / 64);
+					AssertAllMatch(view, json, JsonValidationOptions.None, MaxDepth, 0);
+					AssertAllMatch(view, json, JsonValidationOptions.None, MaxDepth, (propertyCount + 63) / 64);
 				}
 			}
 		}
@@ -166,8 +171,31 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 					text = null;
 				}
 
-				AssertAllMatch(flexible.AsView(), bytes, text, false, MaxDepth, -1, Path.GetFileName(path));
-				AssertAllMatch(typed.AsView(), bytes, text, false, MaxDepth, -1, Path.GetFileName(path));
+				AssertAllMatch(flexible.AsView(), bytes, text, JsonValidationOptions.None, MaxDepth, -1, Path.GetFileName(path));
+				AssertAllMatch(typed.AsView(), bytes, text, JsonValidationOptions.None, MaxDepth, -1, Path.GetFileName(path));
+			}
+		}
+
+		[TestCase(SimdjsonDataTests.CheckerFolder)]
+		[TestCase(SimdjsonDataTests.ExamplesFolder)]
+		public void SimdjsonData_Match(string corpus)
+		{
+			var folder = ConformanceTests.FindCorpus(corpus);
+
+			if (folder == null)
+				Assert.Ignore($"{corpus} not found.");
+
+			using var flexible = TestUtils.CompileSchema("#flexible {}");
+			using var typed = TestUtils.CompileSchema("[ #flexible {} ]");
+
+			foreach (var path in Directory.GetFiles(folder, "*.*json", SearchOption.AllDirectories))
+			{
+				var bytes = File.ReadAllBytes(path);
+				var text = SimdjsonDataTests.DecodeOrNull(bytes);
+				var name = Path.GetFileName(path);
+
+				AssertAllMatch(flexible.AsView(), bytes, text, JsonValidationOptions.None, MaxDepth, -1, name);
+				AssertAllMatch(typed.AsView(), bytes, text, JsonValidationOptions.None, MaxDepth, -1, name);
 			}
 		}
 
@@ -192,7 +220,8 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 					root.AppendDocument(builder, random, d == 0 ? 0.0 : 0.1);
 
 					var json = d == 0 ? builder.ToString() : Mutate(builder.ToString(), random);
-					var code = AssertAllMatch(view, json, random.Next(4) == 0, depths[random.Next(depths.Length)]);
+					_seenCapacity = random.Next(6) == 0 ? random.Next(8) : JsonValidationContext.DefaultSeenCapacity;
+					var code = AssertAllMatch(view, json, RandomOptions(random), depths[random.Next(depths.Length)]);
 
 					codes.Add(code);
 					valid += code == JsonOperationError.None ? 1 : 0;
@@ -200,32 +229,62 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 				}
 			}
 
+			_seenCapacity = JsonValidationContext.DefaultSeenCapacity;
+			CollectionAssert.Contains(codes, JsonOperationError.DuplicateArrayElement);
+			CollectionAssert.Contains(codes, JsonOperationError.SeenCapacityExceeded);
+
 			// The generator must reach far into the documents, not fail them all the same way
 			Assert.GreaterOrEqual(codes.Count, 20, "Distinct verdicts: " + string.Join(", ", codes));
 			Assert.Greater(valid, total / 10, $"{valid} of {total} documents valid");
 		}
 
+		[Test]
+		public void RepeatedObjects_Match([Values(false, true)] bool isSetSmall)
+		{
+			var random = new Random(isSetSmall ? 11 : 12);
+			var codes = new HashSet<JsonOperationError>();
+			using var schema = TestUtils.CompileSchema("[ #flexible {} ]");
+
+			for (var n = 0; n < 500; n++)
+			{
+				_seenCapacity = isSetSmall ? random.Next(60) : JsonValidationContext.DefaultSeenCapacity;
+				codes.Add(AssertAllMatch(schema.AsView(), Mutate(RepeatedObjects.Document(random, out _), random),
+					JsonValidationOptions.None, MaxDepth));
+			}
+
+			_seenCapacity = JsonValidationContext.DefaultSeenCapacity;
+			CollectionAssert.Contains(codes, JsonOperationError.None);
+			CollectionAssert.Contains(codes, JsonOperationError.DuplicateObjectKey);
+
+			if (isSetSmall)
+				CollectionAssert.Contains(codes, JsonOperationError.SeenCapacityExceeded);
+		}
+
+		// The random test also runs with sets that are too small
+		private static int _seenCapacity = JsonValidationContext.DefaultSeenCapacity;
+
 		#region Checking
 
 		/// <returns>The verdict on the UTF-8 input.</returns>
-		private static JsonOperationError AssertAllMatch(in JsonSchemaView schema, string json, bool canBeEmpty,
+		private static JsonOperationError AssertAllMatch(in JsonSchemaView schema, string json, JsonValidationOptions options,
 			int maxDepth, int scratchWords = -1)
 		{
-			return AssertAllMatch(schema, Encoding.UTF8.GetBytes(json), json, canBeEmpty, maxDepth, scratchWords, null);
+			return AssertAllMatch(schema, Encoding.UTF8.GetBytes(json), json, options, maxDepth, scratchWords, null);
 		}
 
 		/// <param name="utf16">The same text for UTF-16, or null to run UTF-8 only.</param>
 		/// <param name="scratchWords">Scratch for both validators; -1 sizes it with <c>ScratchWordsFor</c>.</param>
 		private static JsonOperationError AssertAllMatch(in JsonSchemaView schema, byte[] utf8, string utf16,
-			bool canBeEmpty, int maxDepth, int scratchWords, string label)
+			JsonValidationOptions options, int maxDepth, int scratchWords, string label)
 		{
 			if (scratchWords < 0)
 				scratchWords = JsonValidationContext.ScratchWordsFor(schema, maxDepth);
 
 			var stack = new byte[maxDepth * JsonValidationContext.FrameBytes];
 			var scratch = new ulong[Math.Max(1, scratchWords)];
-			var expectedUtf8 = Reference(schema, utf8, null, canBeEmpty, maxDepth, scratchWords);
-			var expectedUtf16 = utf16 != null ? Reference(schema, null, utf16, canBeEmpty, maxDepth, scratchWords) : default;
+			using var seenSet = new JsonValidationContext(1, 0, _seenCapacity, Allocator.TempJob);
+			var expectedUtf8 = Reference(schema, utf8, null, options, maxDepth, scratchWords);
+			var expectedUtf16 = utf16 != null ? Reference(schema, null, utf16, options, maxDepth, scratchWords) : default;
 
 			fixed (byte* utf8Data = utf8)
 			fixed (char* utf16Data = utf16)
@@ -251,11 +310,14 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 							NodeCount = schema.NodeCount,
 							Properties = schema.Properties,
 							PropertyCount = schema.PropertyCount,
-							CanBeEmpty = canBeEmpty,
+							Keys = schema.Keys,
+							KeyByteCount = schema.KeyByteCount,
+							Options = options,
 							MaxDepth = maxDepth,
 							Stack = stackData,
 							Scratch = scratchData,
 							ScratchWords = scratchWords,
+							SeenSet = seenSet.SeenSet,
 							Result = &actual,
 							RanManaged = &ranManaged
 						};
@@ -276,8 +338,13 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 						    expected.ErrorMetadata == actual.ErrorMetadata && expected.TokenLength == actual.TokenLength)
 							continue;
 
+						// The keys of objects like an earlier one take no room, so the two-stage validator can get further
+						if (expected.ErrorCode == JsonOperationError.SeenCapacityExceeded &&
+						    (actual.ErrorCode == JsonOperationError.None || actual.CharacterIndex > expected.CharacterIndex))
+							continue;
+
 						Assert.Fail($"{(isUtf16 ? "UTF-16" : "UTF-8")} {(burst ? "Burst" : "managed")}, maxDepth " +
-						            $"{maxDepth}, scratch {scratchWords}, canBeEmpty {canBeEmpty}: step 3 " +
+						            $"{maxDepth}, scratch {scratchWords}, options {options}: step 3 " +
 						            $"{expected.ErrorCode} at {expected.CharacterIndex} (meta {expected.ErrorMetadata}), " +
 						            $"two-stage {actual.ErrorCode} at {actual.CharacterIndex} (meta {actual.ErrorMetadata}). " +
 						            $"Input: {label ?? Describe(utf8)}");
@@ -295,24 +362,25 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 		}
 
 		private static JsonOperationResult Reference(in JsonSchemaView schema, byte[] utf8, string utf16,
-			bool canBeEmpty, int maxDepth, int scratchWords)
+			JsonValidationOptions options, int maxDepth, int scratchWords)
 		{
 			var result = JsonOperationResult.Succeeded;
 			var scratch = new ulong[Math.Max(1, scratchWords)];
+			using var seenSet = new JsonValidationContext(1, 0, _seenCapacity, Allocator.Persistent);
 
 			fixed (ulong* scratchData = scratch)
 			{
 				if (utf16 == null)
 				{
 					fixed (byte* ptr = utf8)
-						new SchemaValidator<Utf8CodeUnits>(ptr, utf8.Length, schema, canBeEmpty, maxDepth, scratchData,
-							scratchWords, &result).Run();
+						new SchemaValidator<Utf8CodeUnits>(ptr, utf8.Length, schema, options, maxDepth, scratchData,
+							scratchWords, seenSet.SeenSet, &result).Run();
 				}
 				else
 				{
 					fixed (char* ptr = utf16)
-						new SchemaValidator<Utf16CodeUnits>((byte*)ptr, utf16.Length, schema, canBeEmpty, maxDepth,
-							scratchData, scratchWords, &result).Run();
+						new SchemaValidator<Utf16CodeUnits>((byte*)ptr, utf16.Length, schema, options, maxDepth,
+							scratchData, scratchWords, seenSet.SeenSet, &result).Run();
 				}
 			}
 
@@ -329,11 +397,14 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 			public int NodeCount;
 			[NativeDisableUnsafePtrRestriction] public RuntimeJsonSchemaProperty* Properties;
 			public int PropertyCount;
-			public bool CanBeEmpty;
+			[NativeDisableUnsafePtrRestriction] public byte* Keys;
+			public int KeyByteCount;
+			public JsonValidationOptions Options;
 			public int MaxDepth;
 			[NativeDisableUnsafePtrRestriction] public byte* Stack;
 			[NativeDisableUnsafePtrRestriction] public ulong* Scratch;
 			public int ScratchWords;
+			[NativeDisableUnsafePtrRestriction] public JsonSeenSet* SeenSet;
 			[NativeDisableUnsafePtrRestriction] public JsonOperationResult* Result;
 			[NativeDisableUnsafePtrRestriction] public int* RanManaged;
 
@@ -341,15 +412,16 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 			{
 				MarkManaged();
 				*Result = JsonOperationResult.Succeeded;
+				SeenSet->Clear();
 
-				var schema = new JsonSchemaView(Nodes, NodeCount, Properties, PropertyCount);
+				var schema = NativeJsonSchema.ViewOf(Nodes, NodeCount, Properties, PropertyCount, Keys, KeyByteCount);
 
 				if (IsUtf16)
 					new TwoStageSchemaValidator<Utf16CodeUnits, JsonStructuralIndexSource<Utf16CodeUnits>>(Data, Length,
-						schema, CanBeEmpty, MaxDepth, Stack, Scratch, ScratchWords, Result).Run();
+						schema, Options, MaxDepth, Stack, Scratch, ScratchWords, SeenSet, Result).Run();
 				else
 					new TwoStageSchemaValidator<Utf8CodeUnits, JsonStructuralIndexSource<Utf8CodeUnits>>(Data, Length,
-						schema, CanBeEmpty, MaxDepth, Stack, Scratch, ScratchWords, Result).Run();
+						schema, Options, MaxDepth, Stack, Scratch, ScratchWords, SeenSet, Result).Run();
 			}
 
 			[BurstDiscard]
@@ -430,6 +502,10 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 						builder.Append(random.Next(2) == 0 ? "\"extra\": " : "\"es\\\"caped key\": ");
 						AppendFreeValue(builder, random, 2);
 					});
+
+					// One of the two again, or both different
+					if (random.Next(4) == 0)
+						members.Add(() => builder.Append(random.Next(2) == 0 ? "\"extr\\u0061\": 1" : "\"other\": 1"));
 				}
 
 				Shuffle(members, random);
@@ -452,8 +528,29 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 		private sealed class ArrayNode : SchemaNode
 		{
 			public SchemaNode Element;
+			public bool Unique;
 
-			public override string ToText() => "[ " + Element.ToText() + " ]";
+			public override string ToText() => UniqueText() + "[ " + Element.ToText() + " ]";
+
+			// Scalars by themselves, objects by their first number or string, if they have one
+			private string UniqueText()
+			{
+				var type = Element is NullableNode nullable ? nullable.Inner : Element;
+
+				if (Unique == false || type is ArrayNode or AnyNode)
+					return "";
+
+				if (type is not ObjectNode element)
+					return "#unique ";
+
+				foreach (var (key, _, value) in element.Properties)
+				{
+					if ((value is NullableNode nullableValue ? nullableValue.Inner : value) is LeafNode leaf && (leaf.Text.StartsWith("#string") || leaf.Text.StartsWith("#number") || leaf.Text.StartsWith("#decimal")))
+						return $"#unique(\"{key}\") ";
+				}
+
+				return "";
+			}
 
 			public override void AppendDocument(StringBuilder builder, Random random, double wrong)
 			{
@@ -493,11 +590,46 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 			}
 		}
 
-		private static readonly string[] Keys = { "a", "b", "key", "_x", "Name2", "id", "value", "z9" };
+		private sealed class NullableNode : SchemaNode
+		{
+			public SchemaNode Inner;
+
+			public override string ToText() => "#nullable " + Inner.ToText();
+
+			public override void AppendDocument(StringBuilder builder, Random random, double wrong)
+			{
+				if (random.Next(3) == 0)
+					builder.Append("null");
+				else
+					Inner.AppendDocument(builder, random, wrong);
+			}
+		}
+
+		private sealed class AnyNode : SchemaNode
+		{
+			public override string ToText() => "#any";
+
+			public override void AppendDocument(StringBuilder builder, Random random, double wrong)
+			{
+				AppendFreeValue(builder, random, 3);
+			}
+		}
+
+		private static readonly string[] Keys = 
+		{
+			"a", "b", "key", "_x", "Name2", "id", "value", "z9", "level-1", "1001", "", "a key of more than 15 units",
+			"q\\\"uote", "\u00e9", "\u65e5\u672c", "c\\u0061p"
+		};
 
 		private static SchemaNode RandomSchema(Random random, int depth)
 		{
-			var kind = depth >= 4 ? 2 + random.Next(7) : random.Next(9);
+			if (random.Next(5) == 0)
+			{
+				var inner = RandomSchema(random, depth);
+				return inner is AnyNode or NullableNode ? inner : new NullableNode { Inner = inner };
+			}
+
+			var kind = depth >= 4 ? 2 + random.Next(9) : random.Next(11);
 
 			switch (kind)
 			{
@@ -511,7 +643,7 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 					return node;
 				}
 				case 1:
-					return new ArrayNode { Element = RandomSchema(random, depth + 1) };
+					return new ArrayNode { Element = RandomSchema(random, depth + 1), Unique = random.Next(2) == 0 };
 				case 2:
 					return new LeafNode { Text = "#string", Valid = r => RandomString(r, 1) };
 				case 3:
@@ -532,9 +664,25 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 					};
 				case 7:
 					return new LeafNode { Text = "#bool", Valid = r => r.Next(2) == 0 ? "true" : "false" };
+				case 8:
+					return new LeafNode { Text = "#string(min: 2, max: 9)", Valid = r => RandomString(r, 1) };
+				case 9:
+					return new LeafNode { Text = "#string(empty: true, max: 6)", Valid = r => RandomString(r, 0) };
 				default:
-					return new LeafNode { Text = "#null", Valid = _ => "null" };
+					return new AnyNode();
 			}
+		}
+
+		private static JsonValidationOptions RandomOptions(Random random)
+		{
+			var options = random.Next(4) == 0 ? JsonValidationOptions.AllowEmpty : JsonValidationOptions.None;
+
+			return random.Next(3) switch
+			{
+				0 => options,
+				1 => options | JsonValidationOptions.StringLengthInCodePoints,
+				_ => options | JsonValidationOptions.StringLengthInInputUnits
+			};
 		}
 
 		private static string RandomString(Random random, int minPieces)
@@ -554,7 +702,7 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 			string[] values =
 			{
 				"\"x\"", "\"\"", "12", "-3.5", "1e3", "true", "null", "{}", "[]", "{\"a\": 1}", "[1, 2]", "\"a\tb\"",
-				"\"\\uD83D\"", "\"\uD83Dx\""
+				"\"\\uD83D\"", "\"\uD83Dx\"", "\"\\uD83D\\uDE00\""
 			};
 			builder.Append(values[random.Next(values.Length)]);
 		}

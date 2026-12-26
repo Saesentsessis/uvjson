@@ -6,8 +6,13 @@ namespace Saesentsessis.Json.Schema.Authoring
 	[Serializable]
 	public struct JsonSchemaProperty
 	{
-		[SerializeField] private string key;
-		[SerializeReference, SubclassSelector] private IJsonSchemaNode value;
+		[SerializeField, Delayed] private string key;
+#if UVJSON_MACKYSOFT
+		[SerializeReference, SubclassSelector]
+#else
+		[SerializeReference, SubclassPicker]
+#endif
+		private IJsonSchemaNode value;
 
 		public string Key => key;
 		public IJsonSchemaNode Value => value;

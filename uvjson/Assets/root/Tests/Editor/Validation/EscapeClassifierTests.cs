@@ -1,6 +1,6 @@
 ﻿using System;
 using NUnit.Framework;
-using Saesentsessis.Json.Schema.Validation.Core;
+using Saesentsessis.Json.Schema.Validation.Core.Characters;
 using Unity.Burst;
 using Unity.Collections.LowLevel.Unsafe;
 using Unity.Jobs;

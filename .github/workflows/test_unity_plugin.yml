@@ -42,10 +42,14 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest]
-        platform: [base, windows-mono]
+        # The test runner tests in the Linux Editor and a Linux player, whatever modules the image has: one image is enough
+        platform: [base]
 
     name: ${{ inputs.unityVersion }} ${{ inputs.testMode }} on ${{ matrix.platform }}
     runs-on: ${{ matrix.os }}
+
+    env:
+      ARTIFACTS_PATH: artifacts-${{ inputs.unityVersion }}-${{ inputs.testMode }}-${{ matrix.platform }}
 
     # game-ci/unity-test-runner publishes results as a Check Run via githubToken,
     # which requires checks:write. Bounded by the caller's granted permissions.
@@ -60,6 +64,17 @@ jobs:
       - uses: actions/checkout@v6
         with:
           lfs: false
+
+      # Its files aren't in this repository. Without them, the tests that read them are ignored. Unity finds the folder
+      # by going up from the test project. Same commit as in the development project (External/JSONTestSuite/SOURCE.txt).
+      - name: Get JSONTestSuite
+        if: inputs.testMode == 'editmode'
+        uses: actions/checkout@v6
+        with:
+          repository: nst/JSONTestSuite
+          ref: 1ef36fa01286573e846ac449e8683f8833c5b26a
+          path: External/JSONTestSuite
+          sparse-checkout: test_parsing
 
       # --------------------------------------------------------------------- #
       # 2-b. Free disk space
@@ -84,18 +99,52 @@ jobs:
             ~/.cache/unity3d
           # Content-based key: cache entries are immutable, so a fixed key would
           # never be refreshed. restore-keys falls back to the newest prior cache
-          # for this config so Unity only reimports what changed.
-          key: Library-${{ inputs.unityVersion }}-${{ inputs.testMode }}-${{ matrix.platform }}-${{ hashFiles(format('{0}/Assets/**', inputs.projectPath), format('{0}/Packages/**', inputs.projectPath), format('{0}/ProjectSettings/**', inputs.projectPath), 'uvjson/Assets/root/**') }}
+          # for this config so Unity only reimports what changed. The package is left
+          # out of the key: every package commit would save a new Library per matrix
+          # job; Unity reimports package changes on top of the restored cache instead.
+          key: Library-${{ inputs.unityVersion }}-${{ inputs.testMode }}-${{ matrix.platform }}-${{ hashFiles(format('{0}/Assets/**', inputs.projectPath), format('{0}/Packages/**', inputs.projectPath), format('{0}/ProjectSettings/**', inputs.projectPath)) }}
           restore-keys: |
             Library-${{ inputs.unityVersion }}-${{ inputs.testMode }}-${{ matrix.platform }}-
+
+      # Embedded packages, as commands/link-samples.ps1 makes them for the development project: Unity ignores Samples~.
+      # After the cache step, so that they aren't part of its key.
+      - name: Add the samples and their tests
+        shell: bash
+        env:
+          PROJECT_PATH: ${{ inputs.projectPath }}
+          TEST_MODE: ${{ inputs.testMode }}
+        run: |
+          for sample in uvjson/Assets/root/Samples~/*/; do
+            name=$(jq -r .name "$sample/package.json")
+            mkdir -p "$PROJECT_PATH/Packages/$name"
+            cp -r "$sample." "$PROJECT_PATH/Packages/$name/"
+          done
+
+          if [ "$TEST_MODE" = editmode ]; then
+            cp -r uvjson/Assets/AuthoringTests uvjson/Assets/RulesTests "$PROJECT_PATH/Assets/"
+
+            # The test runner always turns code coverage on, which makes our slowest tests take more than twice as long
+            mkdir -p "$PROJECT_PATH/Assets/Editor"
+            printf '%s\n' '[UnityEditor.InitializeOnLoad]' 'internal static class CoverageOff' '{' \
+              '    static CoverageOff() => UnityEngine.TestTools.Coverage.enabled = false;' '}' \
+              > "$PROJECT_PATH/Assets/Editor/CoverageOff.cs"
+          fi
 
       - name: Generate custom image name
         id: custom_image
         run: echo "image=unityci/editor:ubuntu-${{ inputs.unityVersion }}-${{ matrix.platform }}-3" >> $GITHUB_OUTPUT
         shell: bash
 
+      # The Editor on GitHub's Linux runners sometimes dies from a signal (137: killed, out of memory; 139:
+      # segfault, often while shutting down after the tests), and a rerun of the job passes. So this attempt may
+      # fail without failing the job: "Check for a Unity crash" reruns it once when Unity reported no failed tests;
+      # real failures fail the job right away ("Fail on test failures").
+      # Pinned: v4.4.0 (what @v4 points to) looks up the newest game-ci/cli through an unauthenticated GitHub API
+      # call that fails with 403 under the shared rate limit. Fixed by game-ci/unity-test-runner#332, unreleased
+      # as of 2026-11-24: move to the first 4.4.x that includes it.
       - uses: game-ci/unity-test-runner@v4.3.2
         id: tests
+        continue-on-error: true
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
@@ -107,12 +156,84 @@ jobs:
           customImage: ${{ steps.custom_image.outputs.image }}
           githubToken: ${{ secrets.GITHUB_TOKEN }}
           checkName: ${{ inputs.unityVersion }} ${{ inputs.testMode }} ${{ matrix.platform }} Test Results
-          artifactsPath: artifacts-${{ inputs.unityVersion }}-${{ inputs.testMode }}-${{ matrix.platform }}
-          customParameters: -CI true -GITHUB_ACTIONS true
+          artifactsPath: ${{ env.ARTIFACTS_PATH }}
+          # Nobody reads the coverage results
+          coverageOptions: assemblyFilters:-*
+          # Burst compiles in the background otherwise, and the first tests would run managed code
+          customParameters: -CI true -GITHUB_ACTIONS true --burst-force-sync-compilation
+
+      # The runner writes <testMode>-results.xml and Unity's log <testMode>.log into the artifacts path. Failed tests
+      # in the results are real failures. A Unity crash (its "Caught fatal signal" line) is retried once, even when
+      # the log also has `error CS` lines from an earlier compile it redid (seen on 2023.2: a segfault in the
+      # play mode domain reload, after a successful compile). Compile errors without a crash are real failures.
+      # Anything else (no results, or results without failures: Unity was killed) is retried once.
+      - name: Check for a Unity crash
+        id: crash
+        if: steps.tests.outcome == 'failure'
+        shell: bash
+        env:
+          TEST_MODE: ${{ inputs.testMode }}
+          PROJECT_PATH: ${{ inputs.projectPath }}
+        run: |
+          results="$ARTIFACTS_PATH/$TEST_MODE-results.xml"
+          log="$ARTIFACTS_PATH/$TEST_MODE.log"
+          failed=""
+          if [ -f "$results" ]; then
+            failed=$(grep -m1 '<test-run' "$results" | grep -o ' failed="[0-9]*"' | grep -o '[0-9]\+' || true)
+          fi
+
+          if [ -n "$failed" ] && [ "$failed" -gt 0 ]; then
+            echo "$failed failed test(s): no retry."
+            echo "retry=false" >> "$GITHUB_OUTPUT"
+          elif [ -f "$log" ] && grep -q 'Caught fatal signal' "$log"; then
+            echo "::warning::Unity crashed (failed: ${failed:-no results}): retrying once."
+            grep -n -m5 'Caught fatal signal\|error CS[0-9]' "$log" || true
+            echo "retry=true" >> "$GITHUB_OUTPUT"
+            # A killed Editor leaves its lock file behind, and the next Editor would refuse the project.
+            sudo rm -rf "$PROJECT_PATH/Temp"
+          elif [ -f "$log" ] && grep -q 'error CS[0-9]' "$log"; then
+            echo "Compile errors in the Unity log: no retry."
+            echo "retry=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Unity failed without failed tests (failed: ${failed:-no results}; crash or kill?): retrying once."
+            if [ -f "$log" ]; then grep -n -i -m5 'signal\|crash' "$log" || true; fi
+            echo "retry=true" >> "$GITHUB_OUTPUT"
+            # A killed Editor leaves its lock file behind, and the next Editor would refuse the project.
+            sudo rm -rf "$PROJECT_PATH/Temp"
+          fi
+
+      - uses: game-ci/unity-test-runner@v4.3.2
+        id: tests_retry
+        if: steps.crash.outputs.retry == 'true'
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          projectPath: ${{ inputs.projectPath }}
+          unityVersion: ${{ inputs.unityVersion }}
+          testMode: ${{ inputs.testMode }}
+          customImage: ${{ steps.custom_image.outputs.image }}
+          githubToken: ${{ secrets.GITHUB_TOKEN }}
+          checkName: ${{ inputs.unityVersion }} ${{ inputs.testMode }} ${{ matrix.platform }} Test Results (retry)
+          artifactsPath: ${{ env.ARTIFACTS_PATH }}-retry
+          # Nobody reads the coverage results
+          coverageOptions: assemblyFilters:-*
+          # Burst compiles in the background otherwise, and the first tests would run managed code
+          customParameters: -CI true -GITHUB_ACTIONS true --burst-force-sync-compilation
+
+      - name: Fail on test failures
+        if: steps.tests.outcome == 'failure' && steps.crash.outputs.retry != 'true'
+        shell: bash
+        run: |
+          echo "::error::Unity tests failed (see the attempt's test results); not a crash, so no retry."
+          exit 1
 
       # --------------------------------------------------------------------- #
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: Test results for ${{ inputs.unityVersion }} ${{ inputs.testMode }} on ${{ matrix.platform }}
-          path: ${{ steps.tests.outputs.artifactsPath }}
+          path: |
+            ${{ env.ARTIFACTS_PATH }}
+            ${{ env.ARTIFACTS_PATH }}-retry

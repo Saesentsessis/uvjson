@@ -6,8 +6,12 @@ using System.Linq;
 using System.Text;
 using NUnit.Framework;
 using Saesentsessis.Json.Schema;
-using Saesentsessis.Json.Schema.Runtime;
-using Saesentsessis.Json.Schema.Validation.Core;
+using Saesentsessis.Json.Schema.Results;
+using Saesentsessis.Json.Schema.Validation;
+using Saesentsessis.Json.Schema.Validation.Core.Characters;
+using Saesentsessis.Json.Schema.Validation.Core.Duplicates;
+using Saesentsessis.Json.Schema.Validation.Core.Structure;
+using Saesentsessis.Json.Schema.Validation.Core.Validators;
 using Unity.Burst;
 using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
@@ -93,12 +97,18 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 		[TestCase("monkey")]
 		[TestCase("int64")]
 		[TestCase("strings")]
+		[TestCase("stringlimits")]
+		[TestCase("shortlimits")]
 		[TestCase("pretty")]
 		[TestCase("nested")]
 		[TestCase("shortstrings")]
 		[TestCase("decimals")]
+		[TestCase("decimallimits")]
 		[TestCase("nonascii")]
 		[TestCase("small")]
+		[TestCase("twitter")]
+		[TestCase("citm_catalog")]
+		[TestCase("canada")]
 		public unsafe void Throughput(string input)
 		{
 			// UVJSON_BENCHMARK_INPUTS=<name>,<name>: time only those inputs
@@ -244,6 +254,7 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 			var ranManaged = 0;
 			var sink = 0L;
 			using var indices = new NativeArray<uint>(IndexWindow + 64 + JsonStructuralIndexer.Slack, Allocator.Persistent);
+			using var seenSet = new JsonValidationContext(1, Allocator.Persistent);
 			using var stack = new NativeArray<byte>(JsonValidationContext.DefaultMaxDepth * JsonValidationContext.FrameBytes,
 				Allocator.Persistent);
 
@@ -255,12 +266,15 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 				NodeCount = schema.NodeCount,
 				Properties = schema.Properties,
 				PropertyCount = schema.PropertyCount,
+				Keys = schema.Keys,
+				KeyByteCount = schema.KeyByteCount,
 				Variant = variant,
 				Iterations = 1,
 				Result = &result,
 				RanManaged = &ranManaged,
 				Indices = (uint*)indices.GetUnsafePtr(),
 				Stack = (byte*)stack.GetUnsafePtr(),
+				SeenSet = seenSet.SeenSet,
 				Sink = &sink
 			};
 
@@ -298,12 +312,15 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 			public int NodeCount;
 			[NativeDisableUnsafePtrRestriction] public RuntimeJsonSchemaProperty* Properties;
 			public int PropertyCount;
+			[NativeDisableUnsafePtrRestriction] public byte* Keys;
+			public int KeyByteCount;
 			public Variant Variant;
 			public int Iterations;
 			[NativeDisableUnsafePtrRestriction] public JsonOperationResult* Result;
 			[NativeDisableUnsafePtrRestriction] public int* RanManaged;
 			[NativeDisableUnsafePtrRestriction] public uint* Indices;
 			[NativeDisableUnsafePtrRestriction] public byte* Stack;
+			[NativeDisableUnsafePtrRestriction] public JsonSeenSet* SeenSet;
 
 			// Stage 1 results are summed here so the work can't be optimised away
 			[NativeDisableUnsafePtrRestriction] public long* Sink;
@@ -312,7 +329,7 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 			{
 				MarkManaged();
 
-				var schema = new JsonSchemaView(Nodes, NodeCount, Properties, PropertyCount);
+				var schema = NativeJsonSchema.ViewOf(Nodes, NodeCount, Properties, PropertyCount, Keys, KeyByteCount);
 				const int maxDepth = JsonValidationContext.DefaultMaxDepth;
 
 				for (var i = 0; i < Iterations; i++)
@@ -322,10 +339,12 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 					switch (Variant)
 					{
 						case Variant.GenericSchemaUtf8:
-							new SchemaValidator<Utf8CodeUnits>(Data, Length, schema, false, maxDepth, null, 0, Result).Run();
+							new SchemaValidator<Utf8CodeUnits>(Data, Length, schema, JsonValidationOptions.None, maxDepth, null, 0,
+								SeenSet, Result).Run();
 							break;
 						case Variant.GenericSchemaUtf16:
-							new SchemaValidator<Utf16CodeUnits>(Data, Length, schema, false, maxDepth, null, 0, Result).Run();
+							new SchemaValidator<Utf16CodeUnits>(Data, Length, schema, JsonValidationOptions.None, maxDepth, null, 0,
+								SeenSet, Result).Run();
 							break;
 						case Variant.GenericStructuralUtf8:
 							new StructuralValidator<Utf8CodeUnits>(Data, Length, false, maxDepth, Result).Run();
@@ -352,11 +371,11 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 							break;
 						case Variant.TwoStageSchemaUtf8:
 							new TwoStageSchemaValidator<Utf8CodeUnits, JsonStructuralIndexSource<Utf8CodeUnits>>(Data,
-								Length, schema, false, maxDepth, Stack, null, 0, Result).Run();
+								Length, schema, JsonValidationOptions.None, maxDepth, Stack, null, 0, SeenSet, Result).Run();
 							break;
 						case Variant.TwoStageSchemaUtf16:
 							new TwoStageSchemaValidator<Utf16CodeUnits, JsonStructuralIndexSource<Utf16CodeUnits>>(Data,
-								Length, schema, false, maxDepth, Stack, null, 0, Result).Run();
+								Length, schema, JsonValidationOptions.None, maxDepth, Stack, null, 0, SeenSet, Result).Run();
 							break;
 					}
 				}
@@ -433,26 +452,45 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 			switch (name)
 			{
 				case "monkey":
-					return (ReadPackageFile("Data/Monkey.uvjsonschema"), Repeat(ReadPackageFile("Data/Monkey.json")));
+					return (ReadSample("Data/Monkey.uvjsonschema"), Repeat(ReadSample("Data/Monkey.json")));
 				case "int64":
-					return (ReadPackageFile("Data/Int64_array.uvjsonschema"),
-						Repeat(ReadPackageFile("Data/Int64_array_x1024_full_range.json")));
+					return (ReadSample("Data/Int64_array.uvjsonschema"),
+						Repeat(ReadSample("Data/Int64_array_x1024_full_range.json")));
 				case "strings":
 					return ("[ #string ]", BuildStrings());
+				case "stringlimits":
+					// Limits that the raw size of these strings never settles, so every one is counted
+					return ("[ #string(min: 40, max: 128) ]", BuildStrings(40));
+				case "shortlimits":
+					// Names: most are too short for the raw size to settle "min: 2"
+					return ("[ #string(min: 2, max: 16) ]", BuildNames());
 				case "pretty":
-					return (ReadPackageFile("Data/Monkey.uvjsonschema"), Pretty(Repeat(ReadPackageFile("Data/Monkey.json"))));
+					return (ReadSample("Data/Monkey.uvjsonschema"), Pretty(Repeat(ReadSample("Data/Monkey.json"))));
 				case "nested":
 					return BuildNested();
 				case "shortstrings":
 					return BuildShortStrings();
 				case "decimals":
 					return ("[ #decimal ]", BuildDecimals());
+				case "decimallimits":
+					// Every value converted and compared
+					return ("[ #decimal(min: -1e13, max: 1e13) ]", BuildDecimals());
 				case "nonascii":
 					return ("[ #string ]", BuildNonAscii());
 				case "small":
 					// One document under 100 bytes, not repeated: per-document overhead (step 4i's threshold)
 					return ("{ \"id\": #number(min: 0), \"name\": #string, \"tags\": [ #string ], \"ok\": #bool }",
 						"{\"id\": 12, \"name\": \"Good Beach\", \"tags\": [\"ex\", \"ad\"], \"ok\": true}");
+				case "twitter":
+				case "citm_catalog":
+				case "canada":
+					// simdjson's own benchmark documents, once each, so its published numbers compare
+					var folder = ConformanceTests.FindCorpus(SimdjsonDataTests.ExamplesFolder);
+
+					if (folder == null)
+						Assert.Ignore($"{SimdjsonDataTests.ExamplesFolder} not found.");
+
+					return ("#flexible {}", File.ReadAllText(Path.Combine(folder, name + ".json")));
 				default:
 					throw new ArgumentException(name);
 			}
@@ -640,7 +678,7 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 			File.WriteAllBytes(Path.Combine(folder, name + ".json"), utf8);
 		}
 
-		private static string ReadPackageFile(string path) => File.ReadAllText(TestUtils.GetPackageFilePath(path));
+		private static string ReadSample(string path) => File.ReadAllText(TestUtils.GetSamplePath(path));
 
 		/// <summary>Repeats the elements of a JSON array until it is about <see cref="TargetBytes"/> long.</summary>
 		private static string Repeat(string jsonArray)
@@ -657,7 +695,29 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 		/// Strings of 1 to 64 characters: mostly ASCII, some escapes (1 in 16) and some non-ASCII text (1 in 16).
 		/// Deterministic.
 		/// </summary>
-		private static string BuildStrings()
+		private static string BuildNames()
+		{
+			var random = new Random(1234);
+			var builder = new StringBuilder(TargetBytes + 64);
+			builder.Append('[');
+
+			while (builder.Length < TargetBytes)
+			{
+				if (builder.Length > 1)
+					builder.Append(',');
+
+				builder.Append('"');
+
+				for (var length = random.Next(2, 13); length > 0; length--)
+					builder.Append((char)random.Next('a', 'z' + 1));
+
+				builder.Append('"');
+			}
+
+			return builder.Append(']').ToString();
+		}
+
+		private static string BuildStrings(int shortest = 1)
 		{
 			const string ascii = "abcdefghijklmnopqrstuvwxyz ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789";
 			string[] escapes = { "\\\"", "\\\\", "\\n", "\\t", "\\u00e9", "\\/" };
@@ -674,7 +734,7 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 
 				builder.Append('"');
 
-				var length = random.Next(1, 65);
+				var length = random.Next(shortest, 65);
 
 				for (var i = 0; i < length; i++)
 				{

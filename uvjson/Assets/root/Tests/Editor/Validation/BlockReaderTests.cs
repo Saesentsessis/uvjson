@@ -1,6 +1,7 @@
 ﻿using System.Collections.Generic;
 using NUnit.Framework;
-using Saesentsessis.Json.Schema.Validation.Core;
+using Saesentsessis.Json.Schema.Validation.Core.Characters;
+using Saesentsessis.Json.Schema.Validation.Core.Structure;
 
 namespace Saesentsessis.Tests.Editor.Json.Schema
 {

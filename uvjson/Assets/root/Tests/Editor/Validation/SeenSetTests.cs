@@ -1,7 +1,8 @@
 ﻿using System.Linq;
 using System.Text;
 using NUnit.Framework;
-using Saesentsessis.Json.Schema;
+using Saesentsessis.Json.Schema.Results;
+using Saesentsessis.Json.Schema.Validation;
 using Unity.Collections;
 
 namespace Saesentsessis.Tests.Editor.Json.Schema
@@ -91,10 +92,11 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 		{
 			using var schema = TestUtils.CompileSchema(ObjectSchema(70, 0));
 			var json = Encoding.UTF8.GetBytes(ObjectJson(Enumerable.Range(0, 70)));
-			var context = new JsonValidationContext(Depth, Allocator.Temp);
+			var context = new JsonValidationContext(Depth, Allocator.Persistent);
 
 			JsonValidator.ValidateSchemaUtf8(json, schema.AsView(), JsonValidationOptions.None, ref context,
 				out var result);
+			context.Dispose();
 
 			Assert.AreEqual(JsonOperationError.ScratchCapacityExceeded, result.ErrorCode);
 			Assert.IsTrue(result.IsResourceError);
@@ -107,7 +109,7 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 		{
 			using var schema = TestUtils.CompileSchema(schemaText);
 			var view = schema.AsView();
-			var context = JsonValidationContext.ForSchema(view, Depth, Allocator.Temp);
+			var context = JsonValidationContext.ForSchema(view, Depth, Allocator.Persistent);
 
 			try
 			{

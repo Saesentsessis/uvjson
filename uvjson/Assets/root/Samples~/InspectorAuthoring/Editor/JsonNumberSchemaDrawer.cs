@@ -1,4 +1,5 @@
-﻿using Saesentsessis.Json.Schema;
+﻿using System;
+using Saesentsessis.Json.Schema;
 using Saesentsessis.Json.Schema.Authoring;
 using Unity.Collections.LowLevel.Unsafe;
 using UnityEditor;
@@ -10,13 +11,12 @@ namespace Saesentsessis.Editor.Json.Schema.Authoring
 	public class JsonNumberSchemaDrawer : PropertyDrawer
 	{
 		private static readonly float FieldHeight = EditorGUIUtility.singleLineHeight + EditorGUIUtility.standardVerticalSpacing;
+		private static readonly GUIContent NullableLabel = new GUIContent("Nullable", "Null is accepted too: #nullable in a .uvjsonschema.");
 		
 		public override float GetPropertyHeight(SerializedProperty property, GUIContent label)
 		{
-			if (property.isExpanded == false)
-				return EditorGUIUtility.singleLineHeight;
-			
-			return EditorGUI.GetPropertyHeight(property, label, false) + FieldHeight;
+			// The options, the minimum, the maximum and whether it is nullable
+			return 4 * FieldHeight - EditorGUIUtility.standardVerticalSpacing;
 		}
 
 		public override void OnGUI(Rect position, SerializedProperty property, GUIContent label)
@@ -45,12 +45,12 @@ namespace Saesentsessis.Editor.Json.Schema.Authoring
 				var min = minProperty.longValue;
 
 				EditorGUI.BeginChangeCheck();
-				var newMin = EditorGUI.DoubleField(rect, "Min", UnsafeUtility.As<long, double>(ref min));
+				var newMin = EditorGUI.DelayedDoubleField(rect, "Min", UnsafeUtility.As<long, double>(ref min));
 				if (EditorGUI.EndChangeCheck())
 					minProperty.longValue = UnsafeUtility.As<double, long>(ref newMin);
 			}
 			else
-				EditorGUI.PropertyField(rect, minProperty);
+				DelayedFields.Integer(rect, minProperty);
 			
 			EditorGUI.EndDisabledGroup();
 			
@@ -63,15 +63,19 @@ namespace Saesentsessis.Editor.Json.Schema.Authoring
 				var max = maxProperty.longValue;
 				
 				EditorGUI.BeginChangeCheck();
-				var newMax = EditorGUI.DoubleField(rect, "Max", UnsafeUtility.As<long, double>(ref max));
+				var newMax = EditorGUI.DelayedDoubleField(rect, "Max", UnsafeUtility.As<long, double>(ref max));
 				if (EditorGUI.EndChangeCheck())
 					maxProperty.longValue = UnsafeUtility.As<double, long>(ref newMax);
 			}
 			else
-				EditorGUI.PropertyField(rect, maxProperty);
+				DelayedFields.Integer(rect, maxProperty);
 			
 			EditorGUI.EndDisabledGroup();
-			
+
+			rect.y += FieldHeight;
+
+			EditorGUI.PropertyField(rect, property.FindPropertyRelative("nullable"), NullableLabel);
+
 			EditorGUI.EndProperty();
 		}
 
@@ -85,14 +89,14 @@ namespace Saesentsessis.Editor.Json.Schema.Authoring
 				if ((newOptions & JsonNumberOptions.MinBound) != 0)
 					minProperty.longValue = (newOptions & JsonNumberOptions.WholeNumber) != 0
 						? long.MinValue
-						: -0x7FEFFFFFFFFFFFFF; // Hex of double.MinValue
+						: BitConverter.DoubleToInt64Bits(double.MinValue);
 				else
 					minProperty.longValue = 0;
 
 				if ((newOptions & JsonNumberOptions.MaxBound) != 0)
 					maxProperty.longValue = (newOptions & JsonNumberOptions.WholeNumber) != 0
 						? long.MaxValue
-						: 0x7FEFFFFFFFFFFFFF; // Hex of double.MaxValue
+						: BitConverter.DoubleToInt64Bits(double.MaxValue);
 				else
 					maxProperty.longValue = 0;
 
@@ -104,7 +108,7 @@ namespace Saesentsessis.Editor.Json.Schema.Authoring
 				if ((newOptions & JsonNumberOptions.MinBound) != 0)
 					minProperty.longValue = (newOptions & JsonNumberOptions.WholeNumber) != 0
 						? long.MinValue
-						: -0x7FEFFFFFFFFFFFFF; // Hex of double.MinValue
+						: BitConverter.DoubleToInt64Bits(double.MinValue);
 				else
 					minProperty.longValue = 0;
 			}
@@ -114,7 +118,7 @@ namespace Saesentsessis.Editor.Json.Schema.Authoring
 				if ((newOptions & JsonNumberOptions.MaxBound) != 0)
 					maxProperty.longValue = (newOptions & JsonNumberOptions.WholeNumber) != 0
 						? long.MaxValue
-						: 0x7FEFFFFFFFFFFFFF; // Hex of double.MaxValue
+						: BitConverter.DoubleToInt64Bits(double.MaxValue);
 				else
 					maxProperty.longValue = 0;
 			}

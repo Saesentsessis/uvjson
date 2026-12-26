@@ -2,7 +2,8 @@
 using System.IO;
 using System.Text;
 using NUnit.Framework;
-using Saesentsessis.Json.Schema.Validation.Core;
+using Saesentsessis.Json.Schema.Validation.Core.Characters;
+using Saesentsessis.Json.Schema.Validation.Core.Structure;
 using Unity.Burst;
 using Unity.Collections.LowLevel.Unsafe;
 using Unity.Jobs;
@@ -74,7 +75,7 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 			foreach (var json in DifferentialInputs.NonAsciiAndEscapes)
 				CheckAll(json);
 
-			CheckAll(File.ReadAllText(TestUtils.GetPackageFilePath("Data/Monkey.json")));
+			CheckAll(File.ReadAllText(TestUtils.GetSamplePath("Data/Monkey.json")));
 		}
 
 		[Test]

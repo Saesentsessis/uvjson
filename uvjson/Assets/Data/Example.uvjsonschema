@@ -1,0 +1,55 @@
+{
+	"Reference": #anchor(Reference) {},
+	
+	"arrays":
+	{
+		"withTypedElement": [ #number ],
+		"withReference": [ #ref(Reference) ],
+		"withAnything": [ #any ],
+		"withoutDuplicates": #unique [ #string ],
+		"withoutDuplicateIds": #unique(id) [ { "id": #number, "name": #string } ]
+	},
+	
+	"boolean": #bool,
+	"anything": #any,
+
+	"nullables":
+	{
+		"stringOrNull": #nullable #string,
+		"referenceOrNull": #nullable #ref(Reference)
+	},
+	
+	"strings":
+	{
+		"default": #string,
+		"canBeEmpty": #string(empty: true),
+		"clamped": #string(min: 3, max: 32)
+	},
+	
+	"numbers":
+	{
+		"wholeNumbers":
+		{
+			"default": #number,
+			"positive": #number(min: 0),
+			"clamped": #number(min: -100, max: 100)
+		},
+		"decimalNumbers":
+		{
+			"default": #decimal,
+			"negative": #decimal(max: 0),
+			"clamped": #decimal(min: -1.0e+10, max: 1.0e+10)
+		}
+	},
+	
+	"objects":
+	{
+		"flexible": #flexible
+		{
+			"should_contain_all_required_fields": #bool,
+			"may_contain_any_additional_fields": #bool
+		},
+		"required": #bool,
+		#optional "optional": #bool
+	}
+}

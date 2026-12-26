@@ -3,13 +3,14 @@
     "rootNamespace": "",
     "references": [
         "Saesentsessis.Json.Schema.Runtime",
+        "Unity.Burst",
         "Unity.Collections",
         "Unity.Mathematics",
         "MackySoft.SerializeReferenceExtensions"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],
-    "allowUnsafeCode": false,
+    "allowUnsafeCode": true,
     "overrideReferences": false,
     "precompiledReferences": [],
     "autoReferenced": false,

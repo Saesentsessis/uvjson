@@ -1,10 +1,11 @@
 ﻿using System.Runtime.CompilerServices;
+using Saesentsessis.Json.Schema.Results;
 using Unity.Mathematics;
 using UnityEngine;
 
 namespace Saesentsessis.Json.Schema.Utils
 {
-	public static unsafe class NumberParsingUtils
+	internal static unsafe class NumberParsingUtils
 	{
 		#region Decimal Numbers
 		
@@ -91,7 +92,7 @@ namespace Saesentsessis.Json.Schema.Utils
 
 	            if (index >= length || !ParsingUtils.IsAsciiDigit(utf8StringPtr[index]))
 	            {
-	                JsonOperationResult.InvalidExponentPart(index, out result);
+	                JsonOperationResult.MissingExponentDigits(index, out result);
 	                return false;
 	            }
 
@@ -187,7 +188,7 @@ namespace Saesentsessis.Json.Schema.Utils
 
 	            if (index >= length || !ParsingUtils.IsAsciiDigit(utf16StringPtr[index]))
 	            {
-	                JsonOperationResult.InvalidExponentPart(index, out result);
+	                JsonOperationResult.MissingExponentDigits(index, out result);
 	                return false;
 	            }
 
@@ -211,45 +212,25 @@ namespace Saesentsessis.Json.Schema.Utils
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static double ParseFloat64(byte* utf8StringPtr, RangeInt integerRange, RangeInt fractionRange, RangeInt exponentRange)
 		{
-			var accumulator = 0.0;
-			var decimalExponent = 0;
+			// Up to 19 digits are exact in a ulong, so the conversion to a double is the only rounding before the
+			// scaling, and an exponent of two digits can't leave the range of a double
+			if (integerRange.length + fractionRange.length > Int64Parser.MaxDigits || exponentRange.length > 2)
+				return ParseFloat64Slow(utf8StringPtr, integerRange, fractionRange, exponentRange);
 
-			// Integer part
-			var integerEnd = integerRange.start + integerRange.length;
-			for (var i = integerRange.start; i < integerEnd; i++)
-				accumulator = accumulator * 10.0 + (utf8StringPtr[i] - '0');
+			var mantissa = (double)ParseMantissa(utf8StringPtr, integerRange, fractionRange);
 
-			// Fractional part
-			var fractionEnd = fractionRange.start + fractionRange.length;
-			for (var i = fractionRange.start; i < fractionEnd; i++)
-			{
-				accumulator = accumulator * 10.0 + (utf8StringPtr[i] - '0');
-				decimalExponent--; // Shift the decimal left for every fractional digit
-			}
+			// Every fractional digit shifts the decimal left
+			var decimalExponent = -fractionRange.length;
 
 			if (exponentRange.length > 0)
 			{
-				// Exponent part
-				var expAccumulator = 0;
-            
-				// Note: The '+' and '-' were skipped during range generation, but we must check 
-				// the character *before* the exponent range to determine the sign.
-				bool negative = utf8StringPtr[exponentRange.start - 1] == (byte)'-';
-            
-				var expEnd = exponentRange.start + exponentRange.length;
-            
-				for (var i = exponentRange.start; i < expEnd; i++)
-					expAccumulator = expAccumulator * 10 + (utf8StringPtr[i] - '0');
+				var exponent = (int)Int64Parser.ParseDigits(utf8StringPtr + exponentRange.start, exponentRange.length);
 
-				// Add the explicitly parsed digits to the decimal exponent
-				decimalExponent += negative ? -expAccumulator : expAccumulator;
+				// The sign was skipped, so look before the digits
+				decimalExponent += utf8StringPtr[exponentRange.start - 1] == '-' ? -exponent : exponent;
 			}
 
-			// Final exponent calculation
-			if (decimalExponent != 0)
-				accumulator = ScaleByPowerOfTen(accumulator, decimalExponent);
-
-			return accumulator;
+			return decimalExponent != 0 ? ScaleByPowerOfTen(mantissa, decimalExponent) : mantissa;
 		}
 
 		/// <summary>
@@ -263,46 +244,109 @@ namespace Saesentsessis.Json.Schema.Utils
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public static double ParseFloat64(char* utf16StringPtr, RangeInt integerRange, RangeInt fractionRange, RangeInt exponentRange)
 		{
-			var accumulator = 0.0;
-			var decimalExponent = 0;
+			// Up to 19 digits are exact in a ulong, so the conversion to a double is the only rounding before the
+			// scaling, and an exponent of two digits can't leave the range of a double
+			if (integerRange.length + fractionRange.length > Int64Parser.MaxDigits || exponentRange.length > 2)
+				return ParseFloat64Slow((ushort*)utf16StringPtr, integerRange, fractionRange, exponentRange);
 
-			// Integer part
-			var integerEnd = integerRange.start + integerRange.length;
-			for (var i = integerRange.start; i < integerEnd; i++)
-				accumulator = accumulator * 10.0 + (utf16StringPtr[i] - '0');
+			var mantissa = (double)ParseMantissa((ushort*)utf16StringPtr, integerRange, fractionRange);
 
-			// Fractional part
-			var fractionEnd = fractionRange.start + fractionRange.length;
-			for (var i = fractionRange.start; i < fractionEnd; i++)
-			{
-				accumulator = accumulator * 10.0 + (utf16StringPtr[i] - '0');
-				decimalExponent--; // Shift the decimal left for every fractional digit
-			}
+			// Every fractional digit shifts the decimal left
+			var decimalExponent = -fractionRange.length;
 
 			if (exponentRange.length > 0)
 			{
-				// Exponent part
-				var expAccumulator = 0;
-            
-				// Note: The '+' and '-' were skipped during range generation, but we must check 
-				// the character *before* the exponent range to determine the sign.
-				var negative = utf16StringPtr[exponentRange.start - 1] == '-';
-            
-				var expEnd = exponentRange.start + exponentRange.length;
-            
-				for (var i = exponentRange.start; i < expEnd; i++)
-					expAccumulator = expAccumulator * 10 + (utf16StringPtr[i] - '0');
+				var exponent = (int)Int64Parser.ParseDigits((ushort*)utf16StringPtr + exponentRange.start, exponentRange.length);
 
-				// Add the explicitly parsed digits to the decimal exponent
-				decimalExponent += negative ? -expAccumulator : expAccumulator;
+				// The sign was skipped, so look before the digits
+				decimalExponent += utf16StringPtr[exponentRange.start - 1] == '-' ? -exponent : exponent;
 			}
 
-			// Final exponent calculation
-			if (decimalExponent != 0)
-				accumulator = ScaleByPowerOfTen(accumulator, decimalExponent);
-
-			return accumulator;
+			return decimalExponent != 0 ? ScaleByPowerOfTen(mantissa, decimalExponent) : mantissa;
 		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		private static ulong ParseMantissa(byte* digits, RangeInt integerRange, RangeInt fractionRange)
+		{
+			var mantissa = (ulong)Int64Parser.ParseDigits(digits + integerRange.start, integerRange.length);
+
+			if (fractionRange.length > 0)
+				mantissa = mantissa * WholePowersOfTen[fractionRange.length] +
+				           (ulong)Int64Parser.ParseDigits(digits + fractionRange.start, fractionRange.length);
+
+			return mantissa;
+		}
+
+		/// <summary>
+		/// Any valid number: its first 19 significant digits, scaled. Infinity where the nearest double is.
+		/// </summary>
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		private static double ParseFloat64Slow(byte* digits, RangeInt integerRange, RangeInt fractionRange, RangeInt exponentRange)
+		{
+			var mantissa = default(DecimalMantissa);
+
+			for (var i = integerRange.start; i < integerRange.end; i++)
+				mantissa.AddWhole(digits[i] - '0');
+
+			for (var i = fractionRange.start; i < fractionRange.end; i++)
+				mantissa.AddFraction(digits[i] - '0');
+
+			var exponent = 0L;
+
+			// Saturated well past any number of digits an input can have
+			for (var i = exponentRange.start; i < exponentRange.end; i++)
+				exponent = math.min(exponent * 10 + (digits[i] - '0'), 1L << 40);
+
+			if (exponentRange.length > 0 && digits[exponentRange.start - 1] == '-')
+				exponent = -exponent;
+
+			return mantissa.Scale(exponent);
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		private static ulong ParseMantissa(ushort* digits, RangeInt integerRange, RangeInt fractionRange)
+		{
+			var mantissa = (ulong)Int64Parser.ParseDigits(digits + integerRange.start, integerRange.length);
+
+			if (fractionRange.length > 0)
+				mantissa = mantissa * WholePowersOfTen[fractionRange.length] +
+				           (ulong)Int64Parser.ParseDigits(digits + fractionRange.start, fractionRange.length);
+
+			return mantissa;
+		}
+
+		/// <summary>
+		/// Any valid number: its first 19 significant digits, scaled. Infinity where the nearest double is.
+		/// </summary>
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		private static double ParseFloat64Slow(ushort* digits, RangeInt integerRange, RangeInt fractionRange, RangeInt exponentRange)
+		{
+			var mantissa = default(DecimalMantissa);
+
+			for (var i = integerRange.start; i < integerRange.end; i++)
+				mantissa.AddWhole(digits[i] - '0');
+
+			for (var i = fractionRange.start; i < fractionRange.end; i++)
+				mantissa.AddFraction(digits[i] - '0');
+
+			var exponent = 0L;
+
+			// Saturated well past any number of digits an input can have
+			for (var i = exponentRange.start; i < exponentRange.end; i++)
+				exponent = math.min(exponent * 10 + (digits[i] - '0'), 1L << 40);
+
+			if (exponentRange.length > 0 && digits[exponentRange.start - 1] == '-')
+				exponent = -exponent;
+
+			return mantissa.Scale(exponent);
+		}
+
+		private static readonly ulong[] WholePowersOfTen =
+		{
+			1, 10, 100, 1_000, 10_000, 100_000, 1_000_000, 10_000_000, 100_000_000, 1_000_000_000, 10_000_000_000,
+			100_000_000_000, 1_000_000_000_000, 10_000_000_000_000, 100_000_000_000_000, 1_000_000_000_000_000,
+			10_000_000_000_000_000, 100_000_000_000_000_000, 1_000_000_000_000_000_000, 10_000_000_000_000_000_000
+		};
 
 		// Every power of ten up to 1e22 is exact in a double (5^22 < 2^53)
 		private static readonly double[] ExactPowersOfTen =
@@ -333,9 +377,22 @@ namespace Saesentsessis.Json.Schema.Utils
 			return ScaleByPowerOfTenSlow(value, exponent);
 		}
 
+		/// <summary><paramref name="value"/> / 10^<paramref name="exponent"/>, for 0 to 22.</summary>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		internal static double DivideByPowerOfTen(double value, int exponent) => value / ExactPowersOfTen[exponent];
+
 		[MethodImpl(MethodImplOptions.NoInlining)]
 		private static double ScaleByPowerOfTenSlow(double value, int exponent)
-			=> value * math.pow(10.0, exponent);
+		{
+			// pow(10, -340) is zero, though 1e18 times that isn't
+			if (exponent < -300)
+			{
+				value *= 1e-300;
+				exponent += 300;
+			}
+
+			return value * math.pow(10.0, exponent);
+		}
 
 		#endregion
 	}

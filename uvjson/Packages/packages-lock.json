@@ -18,9 +18,13 @@
       "version": "file:com.saesentsessis.uvjson.inspector-authoring",
       "depth": 0,
       "source": "embedded",
-      "dependencies": {
-        "com.mackysoft.serializereference-extensions": "2.1.0"
-      }
+      "dependencies": {}
+    },
+    "com.saesentsessis.uvjson.validation-rules": {
+      "version": "file:com.saesentsessis.uvjson.validation-rules",
+      "depth": 0,
+      "source": "embedded",
+      "dependencies": {}
     },
     "com.unity.burst": {
       "version": "1.8.29",

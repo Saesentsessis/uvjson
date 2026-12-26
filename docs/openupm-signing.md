@@ -17,11 +17,11 @@ References:
 - <https://openupm.com/blog/signing-upm-packages-with-openupm/>
 - Reference workflow / repo layout: <https://github.com/openupm/com.example.signed-upm>
 
-## What this template ships
+## How it is set up
 
 The signing step is implemented as the `build-signed-upm-package` job in
-[`.github/workflows/release.yml`](../.github/workflows/release.yml) (copied from
-`release.yml-sample`). It runs in parallel with tests and builds on every
+[`.github/workflows/release.yml`](../.github/workflows/release.yml).
+It runs in parallel with tests and builds on every
 version-bump release commit, packs the package at
 `uvjson/Assets/root/` with Unity's UPM CLI, verifies the resulting archive
 contains `package/.attestation.p7m` and that its basename begins with

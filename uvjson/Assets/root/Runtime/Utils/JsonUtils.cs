@@ -1,9 +1,13 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Text;
 using Saesentsessis.Json.Schema.Authoring;
-using Saesentsessis.Json.Schema.Runtime;
+using Saesentsessis.Json.Schema.Compiler;
+using Saesentsessis.Json.Schema.Validation.Core.Characters;
+using Saesentsessis.Json.Schema.Validation.Core.Structure;
 using Unity.Burst;
+using Unity.Burst.CompilerServices;
 using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
 using Unity.Mathematics;
@@ -12,12 +16,14 @@ using UnityEngine;
 namespace Saesentsessis.Json.Schema.Utils
 {
 	[BurstCompile]
-	public static class JsonUtils
+	internal static class JsonUtils
 	{
-		private const string InfoColor = "<color=#ccffee>";
-		private const string ColorEndingString = "</color>";
+		internal const string TypeColor = "<color=yellow>";
+		internal const string InfoColor = "<color=#ccffee>";
+		internal const string ColorEndingString = "</color>";
 
-		private static readonly string[] ColorStrings =
+		/// <summary>Of brackets, by depth.</summary>
+		internal static readonly string[] ColorStrings =
 		{
 			"<color=#ff00c1>",
 			"<color=#0affc2>",
@@ -28,7 +34,7 @@ namespace Saesentsessis.Json.Schema.Utils
 
 		#region Extract Data
 		
-		public static unsafe void ExtractTags(NativeArray<byte> utf8String, ref UnsafeList<RangeInt> refRanges,
+		internal static unsafe void ExtractTags(NativeArray<byte> utf8String, ref UnsafeList<RangeInt> refRanges,
 			ref UnsafeList<RangeInt> anchorRanges)
 		{
 			var dataPtr = utf8String.GetUnsafeReadOnlyPtr();
@@ -36,102 +42,155 @@ namespace Saesentsessis.Json.Schema.Utils
 			ExtractTagsInternal((byte*)dataPtr, utf8String.Length, ref refRanges, ref anchorRanges);
 		}
 		
-		public static unsafe void ExtractTags(ReadOnlySpan<byte> utf8String, ref UnsafeList<RangeInt> refRanges, ref UnsafeList<RangeInt> anchorRanges)
+		internal static unsafe void ExtractTags(ReadOnlySpan<byte> utf8String, ref UnsafeList<RangeInt> refRanges, ref UnsafeList<RangeInt> anchorRanges)
 		{
 			fixed (byte* dataPtr = utf8String)
 				ExtractTagsInternal(dataPtr, utf8String.Length, ref refRanges, ref anchorRanges);
 		}
 
 		[BurstCompile(DisableSafetyChecks = true)]
-		public static unsafe void ExtractTagsInternal(byte* dataPtr, int length, 
+		internal static unsafe void ExtractTagsInternal(byte* dataPtr, int length,
 		    ref UnsafeList<RangeInt> refRanges, ref UnsafeList<RangeInt> anchorRanges)
 		{
-			// Little-endian hex representations of the target strings
-			const uint RefMagic = 0x28666572;               // "ref("
-			const ulong AnchorMagic = 0x28726F68636E61;     // "anchor("
-			const ulong AnchorMask = 0x00FFFFFFFFFFFFFF;    // Masks out the 8th byte
-			
-		    byte* current = dataPtr;
-		    byte* end = dataPtr + length;
-		    
-		    // Limit search by 8 bytes to safely allow 64-bit SWAR reads without out-of-bounds access
-		    byte* searchLimit = end - 8;
+			var tail = stackalloc byte[JsonBlockReader<Utf8CodeUnits>.TailBufferBytes];
+			var reader = new JsonBlockReader<Utf8CodeUnits>(dataPtr, length, tail);
+			var scanner = default(JsonStructuralScanner);
+			var end = dataPtr + length;
+			var current = dataPtr;
+			var refCount = refRanges.Length;
+			var anchorCount = anchorRanges.Length;
 
-		    while (current < searchLimit)
-		    {
-		        while (current < searchLimit && *current != '#')
-		        {
-		            current++;
-		        }
-		       
-		        if (current >= searchLimit)
-		            break;
+			for (var start = dataPtr; reader.TryNext(out var block, out _); start += JsonBlockReader<Utf8CodeUnits>.BlockUnits)
+			{
+				SchemaTagClassifier.Classify(block, out var hashes, out var quotes, out var backslashes);
+				var inString = scanner.NextInString(quotes, backslashes, out _, out _);
 
-		        bool isRef = false;
-		        bool isAnchor = false;
-		        byte* startParams = null;
+				// One outside of strings escapes nothing, but the scanner takes it for an escape
+				if (Hint.Unlikely((backslashes & ~inString) != 0))
+				{
+					refRanges.Length = refCount;
+					anchorRanges.Length = anchorCount;
+					ExtractTagsAfter(dataPtr, dataPtr, end, ref refRanges, ref anchorRanges);
+					return;
+				}
 
-		        // SWAR Match: Read 4 or 8 bytes into a register and compare once
-		        uint checkRef = *(uint*)(current + 1);
-		        ulong checkAnchor = *(ulong*)(current + 1) & AnchorMask;
+				// A key can hold anything, also what reads like a tag
+				for (hashes &= ~inString; hashes != 0; hashes &= hashes - 1)
+				{
+					var hash = start + math.tzcnt(hashes);
 
-		        if (checkRef == RefMagic)
-		        {
-		            isRef = true;
-		            startParams = current + 5;
-		        }
-		        else if (checkAnchor == AnchorMagic)
-		        {
-		            isAnchor = true;
-		            startParams = current + 8;
-		        }
+					// Inside the name of the tag before
+					if (hash < current)
+						continue;
 
-		        if (!isRef && !isAnchor)
-		        {
-		            current++;
-		            continue;
-		        }
+					current = ReadTag(dataPtr, hash, end, ref refRanges, ref anchorRanges);
 
-		        byte* innerCurrent = startParams;
-		        while (innerCurrent < end && *innerCurrent != ')')
-		        {
-		            innerCurrent++;
-		        }
-		       
-		        if (innerCurrent < end)
-		        {
-		            int startOffset = (int)(startParams - dataPtr);
-		            int paramLength = (int)(innerCurrent - startParams);
-		            var range = new RangeInt(startOffset, paramLength);
-
-		            if (isRef)
-		                refRanges.AddNoResize(range); 
-		            else
-		                anchorRanges.AddNoResize(range);
-		              
-		            current = innerCurrent + 1;
-		            continue;
-		        }
-		       
-		        current++;
-		    }
+					// Quotes that open no string: the blocks can't tell strings from the rest any more
+					if (Hint.Unlikely(current > hash + 1 && HasQuoteOrBackslash(hash, current)))
+					{
+						ExtractTagsAfter(dataPtr, current, end, ref refRanges, ref anchorRanges);
+						return;
+					}
+				}
+			}
 		}
 
-		public static unsafe void ExtractProperties(NativeArray<byte> utf8String, ref UnsafeList<RangeInt> ranges)
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		private static unsafe void ExtractTagsAfter(byte* dataPtr, byte* current, byte* end,
+			ref UnsafeList<RangeInt> refRanges, ref UnsafeList<RangeInt> anchorRanges)
+		{
+			for (current = SkipTo(current, end, (byte)'"', (byte)'#'); current < end;
+			     current = SkipTo(current, end, (byte)'"', (byte)'#'))
+			{
+				if (*current == '"')
+					current = SkipKeyText(current, end) + 1;
+				else
+					current = ReadTag(dataPtr, current, end, ref refRanges, ref anchorRanges);
+			}
+		}
+
+		// Adds the name of a #ref or #anchor. Returns where to go on: after the name, or after the '#' of anything else
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		private static unsafe byte* ReadTag(byte* dataPtr, byte* hash, byte* end, ref UnsafeList<RangeInt> refRanges,
+			ref UnsafeList<RangeInt> anchorRanges)
+		{
+			// Little-endian hex representations of the target strings
+			const uint RefMagic = 0x66657223;           // "#ref"
+			const ulong AnchorMagic = 0x28726F68636E6123; // "#anchor("
+
+			var isRef = end - hash > 5 && *(uint*)hash == RefMagic && hash[4] == '(';
+			var isAnchor = end - hash > 8 && *(ulong*)hash == AnchorMagic;
+
+			if (isRef == false && isAnchor == false)
+				return hash + 1;
+
+			var name = hash + (isRef ? 5 : 8);
+			var nameEnd = name;
+
+			while (nameEnd < end && *nameEnd != ')')
+				nameEnd++;
+
+			// Never closed: the compiler reports it
+			if (nameEnd == end)
+				return end;
+
+			var range = new RangeInt((int)(name - dataPtr), (int)(nameEnd - name));
+
+			if (isRef)
+				refRanges.Add(range);
+			else
+				anchorRanges.Add(range);
+
+			return nameEnd + 1;
+		}
+
+		private static unsafe bool HasQuoteOrBackslash(byte* start, byte* end)
+		{
+			return SkipTo(start, end, (byte)'"', (byte)'\\') < end;
+		}
+
+		// The closing quote of the string that opens at "current", or the end
+		private static unsafe byte* SkipKeyText(byte* current, byte* end)
+		{
+			for (current = SkipTo(current + 1, end, (byte)'"', (byte)'\\'); current < end && *current == '\\';)
+				current = SkipTo(current + 2, end, (byte)'"', (byte)'\\');
+
+			return current;
+		}
+
+		// The next of two characters, or the end (or past it, if "current" is)
+		private static unsafe byte* SkipTo(byte* current, byte* end, byte first, byte second)
+		{
+			for (; end - current >= 8; current += 8)
+			{
+				var chunk = *(ulong*)current;
+				var found = NarrowText.BytesEqualTo(chunk, first) | NarrowText.BytesEqualTo(chunk, second);
+
+				if (found != 0)
+					return current + (math.tzcnt(found) >> 3);
+			}
+
+			while (current < end && *current != first && *current != second)
+				current++;
+
+			return current;
+		}
+
+		internal static unsafe void ExtractProperties(NativeArray<byte> utf8String, ref UnsafeList<RangeInt> ranges)
 		{
 			var dataPtr = utf8String.GetUnsafeReadOnlyPtr();
 			
 			ExtractPropertiesInternal((byte*)dataPtr, utf8String.Length, ref ranges);
 		}
 
-		public static unsafe void ExtractProperties(ReadOnlySpan<byte> utf8String, ref UnsafeList<RangeInt> ranges)
+		internal static unsafe void ExtractProperties(ReadOnlySpan<byte> utf8String, ref UnsafeList<RangeInt> ranges)
 		{
 			fixed (byte* dataPtr = utf8String)
 				ExtractPropertiesInternal(dataPtr, utf8String.Length, ref ranges);
 		}
 
 		[BurstCompile(DisableSafetyChecks = true)]
-		public static unsafe void ExtractPropertiesInternal(byte* dataPtr, int length, ref UnsafeList<RangeInt> ranges)
+		internal static unsafe void ExtractPropertiesInternal(byte* dataPtr, int length, ref UnsafeList<RangeInt> ranges)
 		{
 			// '\"'(0x22), '\"'(0x22), '\"'(0x22), '\"'(0x22), '\"'(0x22), '\"'(0x22), '\"'(0x22), '\"'(0x22)
 			const ulong QuotesMagic = 0x2222_2222_2222_2222;
@@ -263,23 +322,17 @@ namespace Saesentsessis.Json.Schema.Utils
 
 			var nodes = schema.Nodes;
 			var properties = schema.Properties;
+			var keys = schema.Keys;
 			
 			var referenceCounts = new NativeArray<int>(nodes.Length, Allocator.Temp);
 			var visited = new NativeBitArray(nodes.Length, Allocator.Temp);
 
 			try
 			{
-				referenceCounts[^1] = 1;
-
-				foreach (var property in properties)
-					referenceCounts[property.NodeIndex]++;
-
-				foreach (var node in nodes)
-					if (node.Type == JsonSchemaType.Array)
-						referenceCounts[node.ArrayElementSchemaIndex]++;
+				CountReferences(in nodes, in properties, ref referenceCounts);
 
 				var context = new FromSchemaContext();
-				Step(ref writer, nodes.Length - 1, in nodes, in properties, ref visited, ref referenceCounts,
+				Step(ref writer, nodes.Length - 1, in nodes, in properties, in keys, ref visited, ref referenceCounts,
 					in symbols, ref context);
 			}
 			finally
@@ -296,6 +349,7 @@ namespace Saesentsessis.Json.Schema.Utils
 		private static void Step(ref JsonWriter writer, int nodeIndex,
 			in NativeArray<RuntimeJsonSchemaNode>.ReadOnly nodes,
 			in NativeArray<RuntimeJsonSchemaProperty>.ReadOnly properties,
+			in NativeArray<byte>.ReadOnly keys,
 			ref NativeBitArray visited,
 			ref NativeArray<int> referenceCounts,
 			in NativeJsonSchemaSymbols symbols,
@@ -329,6 +383,12 @@ namespace Saesentsessis.Json.Schema.Utils
 				writer.AppendRaw(")</color> ");
 			}
 			
+			if (node.IsNullable)
+			{
+				writer.Append(InfoColor);
+				writer.AppendRaw("#nullable</color> ");
+			}
+
 			switch (node.Type)
 			{
 				case JsonSchemaType.Object:
@@ -357,24 +417,13 @@ namespace Saesentsessis.Json.Schema.Utils
 						var property = properties[propertyIndex];
 						writer.Append('\"');
 						
-						if (symbols.HashToRangeMap.TryGetValue(property.GetHashCode(), out var propertyNameRange))
-						{
-							var bytes = symbols.Get(propertyNameRange);
-
-							using var nameArray = new NativeArray<char>(bytes.Length, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
-							var length = Encoding.UTF8.GetDecoder().GetChars(bytes, nameArray.AsSpan(), false);
-							
-							for (int i = 0; i < length; i++)
-								writer.AppendRaw(nameArray[i]);
-						}
-						else
-							writer.AppendRaw(property.GetHashCode());
+						AppendKey(ref writer, property, in keys);
 						
 						writer.Append("\": ");
 
 						nestedContext.Index = propertyIndex;
 
-						Step(ref writer, property.NodeIndex, in nodes, in properties, ref visited, ref referenceCounts, in symbols, ref nestedContext);
+						Step(ref writer, property.NodeIndex, in nodes, in properties, in keys, ref visited, ref referenceCounts, in symbols, ref nestedContext);
 					}
 
 					start = end;
@@ -386,24 +435,13 @@ namespace Saesentsessis.Json.Schema.Utils
 						writer.Append(InfoColor);
 						writer.AppendRaw("#optional</color> \"");
 
-						if (symbols.HashToRangeMap.TryGetValue(property.GetHashCode(), out var propertyNameRange))
-						{
-							var bytes = symbols.Get(propertyNameRange);
-
-							using var nameArray = new NativeArray<char>(bytes.Length, Allocator.Temp, NativeArrayOptions.UninitializedMemory);
-							var length = Encoding.UTF8.GetDecoder().GetChars(bytes, nameArray.AsSpan(), false);
-							
-							for (int i = 0; i < length; i++)
-								writer.AppendRaw(nameArray[i]);
-						}
-						else
-							writer.AppendRaw(property.GetHashCode());
+						AppendKey(ref writer, property, in keys);
 						
 						writer.Append("\": ");
 
-						context.Index = propertyIndex;
+						nestedContext.Index = propertyIndex;
 
-						Step(ref writer, property.NodeIndex, in nodes, in properties, ref visited, ref referenceCounts, in symbols, ref nestedContext);
+						Step(ref writer, property.NodeIndex, in nodes, in properties, in keys, ref visited, ref referenceCounts, in symbols, ref nestedContext);
 					}
 
 					writer.DecrementIndent();
@@ -413,10 +451,7 @@ namespace Saesentsessis.Json.Schema.Utils
 					break;
 				case JsonSchemaType.Array:
 					if (node.EnforceUniqueElements)
-					{
-						writer.Append(InfoColor);
-						writer.AppendRaw("#unique</color> ");
-					}
+						AppendUnique(ref writer, node, in nodes, in properties, in keys);
 					
 					writer.Append(ColorStrings[context.Depth % ColorStrings.Length]);
 					writer.AppendRaw('[');
@@ -424,11 +459,9 @@ namespace Saesentsessis.Json.Schema.Utils
 					writer.IncrementIndent();
 					writer.AppendLine();
 
-					context.Depth++;
-					
-					Step(ref writer, node.ArrayElementSchemaIndex, in nodes, in properties, ref visited, ref referenceCounts, in symbols, ref context);
-
-					context.Depth--;
+					// Its own context: a comma after the array doesn't belong to the element
+					var elementContext = new FromSchemaContext { Depth = context.Depth + 1 };
+					Step(ref writer, node.ArrayElementSchemaIndex, in nodes, in properties, in keys, ref visited, ref referenceCounts, in symbols, ref elementContext);
 					
 					writer.DecrementIndent();
 					writer.Append(ColorStrings[context.Depth % ColorStrings.Length]);
@@ -436,11 +469,7 @@ namespace Saesentsessis.Json.Schema.Utils
 					writer.AppendRaw(ColorEndingString);
 					break;
 				case JsonSchemaType.String:
-					writer.Append("<color=yellow>#string</color>");
-					writer.AppendRaw(InfoColor);
-					writer.AppendRaw("(empty: ");
-					writer.AppendRaw(node.CanBeEmpty);
-					writer.AppendRaw(")</color>");
+					AppendString(ref writer, node);
 					break;
 				case JsonSchemaType.Number:
 					AppendNumber(ref writer, node);
@@ -449,7 +478,7 @@ namespace Saesentsessis.Json.Schema.Utils
 					writer.Append("<color=yellow>#bool</color>");
 					break;
 				default:
-					writer.Append("<color=yellow>#null</color>");
+					writer.Append("<color=yellow>#any</color>");
 					break;
 			}
 
@@ -462,7 +491,7 @@ namespace Saesentsessis.Json.Schema.Utils
 		private static void AppendReferenceName(ref JsonWriter writer, int nodeIndex,
 			in NativeJsonSchemaSymbols symbols)
 		{
-			if (symbols.HashToRangeMap.TryGetValue(nodeIndex, out var anchorNameRange) == false)
+			if (symbols.NodeToRangeMap.TryGetValue(nodeIndex, out var anchorNameRange) == false)
 			{
 				writer.AppendRaw("Anchor_");
 				writer.AppendRaw(nodeIndex);
@@ -482,6 +511,7 @@ namespace Saesentsessis.Json.Schema.Utils
 		
 		#region Managed
 		
+		/// <param name="propertyNameMap">Not used: the schema holds the text of its keys.</param>
 		public static string SchemaToString(in NativeJsonSchema schema,
 			IReadOnlyDictionary<int, string> nodeNameMap,
 			IReadOnlyDictionary<int, string> propertyNameMap)
@@ -493,21 +523,15 @@ namespace Saesentsessis.Json.Schema.Utils
 
 			var nodes = schema.Nodes;
 			var properties = schema.Properties;
+			var keys = schema.Keys;
 			
 			var referenceCounts = new NativeArray<int>(nodes.Length, Allocator.Temp);
 			var visited = new NativeBitArray(nodes.Length, Allocator.Temp);
 
-			referenceCounts[^1] = 1;
-
-			foreach (var property in properties)
-				referenceCounts[property.NodeIndex]++;
-
-			foreach (var node in nodes)
-				if (node.Type == JsonSchemaType.Array)
-					referenceCounts[node.ArrayElementSchemaIndex]++;
+			CountReferences(in nodes, in properties, ref referenceCounts);
 
 			var context = new FromSchemaContext();
-			Step(ref writer, nodes.Length - 1, in nodes, in properties, ref visited, ref referenceCounts, nodeNameMap, propertyNameMap, ref context);
+			Step(ref writer, nodes.Length - 1, in nodes, in properties, in keys, ref visited, ref referenceCounts, nodeNameMap, ref context);
 			referenceCounts.Dispose();
 			visited.Dispose();
 			
@@ -519,10 +543,10 @@ namespace Saesentsessis.Json.Schema.Utils
 		private static void Step(ref JsonWriter writer, int nodeIndex,
 			in NativeArray<RuntimeJsonSchemaNode>.ReadOnly nodes,
 			in NativeArray<RuntimeJsonSchemaProperty>.ReadOnly properties,
+			in NativeArray<byte>.ReadOnly keys,
 			ref NativeBitArray visited,
 			ref NativeArray<int> referenceCounts,
 			IReadOnlyDictionary<int, string> nodeNameMap,
-			IReadOnlyDictionary<int, string> propertyNameMap,
 			ref FromSchemaContext context)
 		{
 			var node = nodes[nodeIndex];
@@ -553,6 +577,12 @@ namespace Saesentsessis.Json.Schema.Utils
 				writer.Append(")</color> ");
 			}
 			
+			if (node.IsNullable)
+			{
+				writer.Append(InfoColor);
+				writer.AppendRaw("#nullable</color> ");
+			}
+
 			switch (node.Type)
 			{
 				case JsonSchemaType.Object:
@@ -568,7 +598,7 @@ namespace Saesentsessis.Json.Schema.Utils
 					writer.IncrementIndent();
 					writer.AppendLine();
 					
-					var nestedContext = new FromSchemaContext();
+					var nestedContext = new FromSchemaContext { Depth = context.Depth + 1 };
 
 					var start = node.PropertiesStartIndex;
 					var end = math.min(start + node.RequiredPropertiesCount, properties.Length);
@@ -578,16 +608,13 @@ namespace Saesentsessis.Json.Schema.Utils
 						var property = properties[propertyIndex];
 						writer.Append('\"');
 						
-						if (propertyNameMap != null && propertyNameMap.TryGetValue(property.GetHashCode(), out var propertyName))
-							writer.Append(propertyName);
-						else
-							writer.Append(property.GetHashCode());
+						AppendKey(ref writer, property, in keys);
 						
 						writer.Append("\": ");
 
 						nestedContext.Index = propertyIndex;
 
-						Step(ref writer, property.NodeIndex, in nodes, in properties, ref visited, ref referenceCounts, nodeNameMap, propertyNameMap, ref nestedContext);
+						Step(ref writer, property.NodeIndex, in nodes, in properties, in keys, ref visited, ref referenceCounts, nodeNameMap, ref nestedContext);
 					}
 
 					start = end;
@@ -599,16 +626,13 @@ namespace Saesentsessis.Json.Schema.Utils
 						writer.Append(InfoColor);
 						writer.AppendRaw("#optional</color> \"");
 						
-						if (propertyNameMap != null && propertyNameMap.TryGetValue(property.GetHashCode(), out var propertyName))
-							writer.AppendRaw(propertyName);
-						else
-							writer.AppendRaw(property.GetHashCode());
+						AppendKey(ref writer, property, in keys);
 						
 						writer.AppendRaw("\": ");
 
 						nestedContext.Index = propertyIndex;
 
-						Step(ref writer, property.NodeIndex, in nodes, in properties, ref visited, ref referenceCounts, nodeNameMap, propertyNameMap, ref nestedContext);
+						Step(ref writer, property.NodeIndex, in nodes, in properties, in keys, ref visited, ref referenceCounts, nodeNameMap, ref nestedContext);
 					}
 
 					writer.DecrementIndent();
@@ -618,10 +642,7 @@ namespace Saesentsessis.Json.Schema.Utils
 					break;
 				case JsonSchemaType.Array:
 					if (node.EnforceUniqueElements)
-					{
-						writer.Append(InfoColor);
-						writer.AppendRaw("#unique</color> ");
-					}
+						AppendUnique(ref writer, node, in nodes, in properties, in keys);
 					
 					writer.Append(ColorStrings[context.Depth % ColorStrings.Length]);
 					writer.AppendRaw('[');
@@ -629,7 +650,8 @@ namespace Saesentsessis.Json.Schema.Utils
 					writer.IncrementIndent();
 					writer.AppendLine();
 
-					Step(ref writer, node.ArrayElementSchemaIndex, in nodes, in properties, ref visited, ref referenceCounts, nodeNameMap, propertyNameMap, ref context);
+					var elementContext = new FromSchemaContext { Depth = context.Depth + 1 };
+					Step(ref writer, node.ArrayElementSchemaIndex, in nodes, in properties, in keys, ref visited, ref referenceCounts, nodeNameMap, ref elementContext);
 
 					writer.DecrementIndent();
 					writer.Append(ColorStrings[context.Depth % ColorStrings.Length]);
@@ -637,11 +659,7 @@ namespace Saesentsessis.Json.Schema.Utils
 					writer.AppendRaw(ColorEndingString);
 					break;
 				case JsonSchemaType.String:
-					writer.Append("<color=yellow>#string</color>");
-					writer.AppendRaw(InfoColor);
-					writer.AppendRaw("(empty: ");
-					writer.AppendRaw(node.CanBeEmpty);
-					writer.AppendRaw(")</color>");
+					AppendString(ref writer, node);
 					break;
 				case JsonSchemaType.Number:
 					AppendNumber(ref writer, node);
@@ -650,7 +668,7 @@ namespace Saesentsessis.Json.Schema.Utils
 					writer.Append("<color=yellow>#bool</color>");
 					break;
 				default:
-					writer.Append("<color=yellow>#null</color>");
+					writer.Append("<color=yellow>#any</color>");
 					break;
 			}
 
@@ -658,6 +676,98 @@ namespace Saesentsessis.Json.Schema.Utils
 				writer.Append(',');
 
 			writer.AppendLine();
+		}
+
+		// How often each node is used by those that the root leads to. A nullable object shares its properties with the one it
+		// was copied from, so they are counted for each object, not once
+		private static void CountReferences(in NativeArray<RuntimeJsonSchemaNode>.ReadOnly nodes,
+			in NativeArray<RuntimeJsonSchemaProperty>.ReadOnly properties, ref NativeArray<int> referenceCounts)
+		{
+			var remaining = new NativeList<int>(nodes.Length, Allocator.Temp);
+
+			Count(nodes.Length - 1, ref referenceCounts, ref remaining);
+
+			for (var next = 0; next < remaining.Length; next++)
+			{
+				var node = nodes[remaining[next]];
+
+				if (node.Type == JsonSchemaType.Array)
+					Count(node.ArrayElementSchemaIndex, ref referenceCounts, ref remaining);
+
+				if (node.Type != JsonSchemaType.Object)
+					continue;
+
+				for (var i = node.RequiredPropertiesCount + node.OptionalPropertiesCount - 1; i >= 0; i--)
+					Count(properties[node.PropertiesStartIndex + i].NodeIndex, ref referenceCounts, ref remaining);
+			}
+
+			remaining.Dispose();
+		}
+
+		private static void Count(int nodeIndex, ref NativeArray<int> referenceCounts, ref NativeList<int> remaining)
+		{
+			if (referenceCounts[nodeIndex]++ == 0)
+				remaining.Add(nodeIndex);
+		}
+
+		// As in a schema's text: with the escapes JSON requires
+		private static void AppendUnique(ref JsonWriter writer, in RuntimeJsonSchemaNode array,
+			in NativeArray<RuntimeJsonSchemaNode>.ReadOnly nodes, in NativeArray<RuntimeJsonSchemaProperty>.ReadOnly properties,
+			in NativeArray<byte>.ReadOnly keys)
+		{
+			writer.Append(InfoColor);
+			writer.AppendRaw("#unique");
+
+			if (array.UniquePropertyIndex >= 0)
+			{
+				writer.AppendRaw("(\"");
+				AppendKey(ref writer,
+					properties[nodes[array.ArrayElementSchemaIndex].PropertiesStartIndex + array.UniquePropertyIndex], in keys);
+				writer.AppendRaw("\")");
+			}
+
+			writer.AppendRaw("</color> ");
+		}
+
+		private static void AppendKey(ref JsonWriter writer, in RuntimeJsonSchemaProperty property,
+			in NativeArray<byte>.ReadOnly keys)
+		{
+			foreach (var c in Encoding.UTF8.GetString(keys.AsReadOnlySpan().Slice(property.KeyOffset, property.KeyLength)))
+			{
+				if (c < 0x20)
+				{
+					writer.AppendRaw("\\u");
+					writer.AppendRaw(((int)c).ToString("x4"));
+					continue;
+				}
+
+				if (c == '"' || c == '\\')
+					writer.AppendRaw('\\');
+
+				writer.AppendRaw(c);
+			}
+		}
+
+		private static void AppendString(ref JsonWriter writer, in RuntimeJsonSchemaNode node)
+		{
+			writer.Append("<color=yellow>#string</color>");
+			writer.AppendRaw(InfoColor);
+			writer.AppendRaw("(empty: ");
+			writer.AppendRaw(node.CanBeEmpty);
+
+			if (node.HasMinLength)
+			{
+				writer.AppendRaw(", min: ");
+				writer.AppendRaw((long)node.MinLength);
+			}
+
+			if (node.HasMaxLength)
+			{
+				writer.AppendRaw(", max: ");
+				writer.AppendRaw((long)node.MaxLength);
+			}
+
+			writer.AppendRaw(")</color>");
 		}
 
 		private static void AppendNumber(ref JsonWriter writer, in RuntimeJsonSchemaNode node)

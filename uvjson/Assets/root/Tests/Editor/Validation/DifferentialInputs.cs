@@ -18,7 +18,7 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 
 		public const string ExampleInput =
 			"{\"Reference\": {}, \"arrays\": {\"withTypedElement\": [1, 2, 3], \"withReference\": [{}, {}]}," +
-			" \"boolean\": true, \"nullptr\": null, \"strings\": {\"default\": \"a\", \"canBeEmpty\": \"\"}," +
+			" \"boolean\": true, \"nullptr\": null, \"strings\": {\"default\": \"a\", \"canBeEmpty\": \"\", \"clamped\": \"abc\"}," +
 			" \"numbers\": {\"wholeNumbers\": {\"default\": -12, \"positive\": 7, \"clamped\": 100}," +
 			" \"decimalNumbers\": {\"default\": 1.5e3, \"negative\": -0.25, \"clamped\": 12345.678}}," +
 			" \"objects\": {\"flexible\": {\"should_contain_all_required_fields\": false," +
@@ -37,7 +37,7 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 
 		/// <summary>Reads a sample input, or returns <see cref="ExampleInput"/> for a null path.</summary>
 		public static string ReadSample(string jsonPath) =>
-			jsonPath != null ? File.ReadAllText(TestUtils.GetPackageFilePath(jsonPath)) : ExampleInput;
+			jsonPath != null ? File.ReadAllText(TestUtils.GetSamplePath(jsonPath)) : ExampleInput;
 
 		/// <summary>
 		/// The input itself, about 2000 prefixes spread over it plus every one of the last 64, and about 2000
@@ -95,7 +95,7 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 				yield return ("[ #decimal ]", $"[{space}-12345.678e+9, 0.5{space}]");
 				yield return ("[ #number ]", $"[{space}-9223372036854775808,{space}9223372036854775807]");
 				yield return ("[ #bool ]", $"[{space}true,{space}false]");
-				yield return ("[ #null ]", $"[{space}null]");
+				yield return ("[ #any ]", $"[{space}null]");
 
 				// Mixed whitespace and an object key at the offset
 				yield return ("#flexible { \"key\": #number }", $"{{{WhitespaceRun(pad)}\"key\"{WhitespaceRun(pad)}:1}}");

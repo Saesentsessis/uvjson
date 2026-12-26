@@ -1,4 +1,5 @@
-﻿using Saesentsessis.Json.Schema.Runtime;
+﻿using Saesentsessis.Json.Schema.Results;
+using Saesentsessis.Json.Schema.Validation;
 using Unity.Burst;
 using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
@@ -18,24 +19,20 @@ namespace Saesentsessis.Json.Schema.Jobs
 	[BurstCompile(DisableSafetyChecks = true)]
 	public unsafe struct ValidateJsonSchemaUtf8Job : IJob
 	{
-		[NativeDisableUnsafePtrRestriction]
-		[ReadOnly] public byte* DataPtr;
+		[NativeDisableUnsafePtrRestriction] public byte* DataPtr;
 		[WriteOnly] public NativeReference<JsonOperationResult> Result;
-		[ReadOnly] public int Length;
+		public int Length;
 
-		[ReadOnly] public NativeArray<RuntimeJsonSchemaNode>.ReadOnly Nodes;
-		[ReadOnly] public NativeArray<RuntimeJsonSchemaProperty>.ReadOnly Properties;
-		[ReadOnly] public bool CanBeEmpty;
+		/// <summary>From <see cref="NativeJsonSchema.AsView"/>. The schema has to outlive the job.</summary>
+		public JsonSchemaView Schema;
+
+		public JsonValidationOptions Options;
 
 		public JsonValidationContext Context;
 
 		public void Execute()
 		{
-			var options = CanBeEmpty ? JsonValidationOptions.AllowEmpty : JsonValidationOptions.None;
-			var schema = new JsonSchemaView((RuntimeJsonSchemaNode*)Nodes.GetUnsafeReadOnlyPtr(), Nodes.Length,
-				(RuntimeJsonSchemaProperty*)Properties.GetUnsafeReadOnlyPtr(), Properties.Length);
-
-			JsonValidator.ValidateSchemaUtf8(DataPtr, Length, schema, options, ref Context,
+			JsonValidator.ValidateSchemaUtf8(DataPtr, Length, Schema, Options, ref Context,
 				out *Result.GetUnsafePtrWithoutChecks());
 		}
 	}

@@ -6,7 +6,7 @@ using Unity.Mathematics;
 
 namespace Saesentsessis.Json.Schema.Utils
 {
-	public static partial class ParsingUtils
+	internal static partial class ParsingUtils
 	{
 		[BurstCompile(DisableSafetyChecks = true, CompileSynchronously = true)]
 		public static unsafe void FindSymbolIndices(byte* ptr, int byteLength, int* outIndices, int indicesCapacity,
@@ -378,7 +378,9 @@ namespace Saesentsessis.Json.Schema.Utils
 		{
 			const int bytesPerBlock = 16;
 			
-			if (Arm.Neon.IsNeonSupported && Arm.Neon.IsNeonArmv82FeaturesSupported)
+			// Two checks: in a debug build Burst doesn't recognise them joined by &&, and compiles this for every CPU
+			if (Arm.Neon.IsNeonSupported)
+			if (Arm.Neon.IsNeonArmv82FeaturesSupported)
 			{
 				var blockCount = byteLength / bytesPerBlock;
 				var endPtr = ptr + blockCount * bytesPerBlock;
@@ -437,7 +439,8 @@ namespace Saesentsessis.Json.Schema.Utils
 			const int bytesPerBlock = 16;
 			const int elementsPerBlock = bytesPerBlock / sizeof(ushort);
 			
-			if (Arm.Neon.IsNeonSupported && Arm.Neon.IsNeonArmv82FeaturesSupported)
+			if (Arm.Neon.IsNeonSupported)
+			if (Arm.Neon.IsNeonArmv82FeaturesSupported)
 			{
 				var bytePtr = (byte*)ptr;
 				var blockCount = byteLength / bytesPerBlock;
@@ -505,7 +508,8 @@ namespace Saesentsessis.Json.Schema.Utils
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		private static uint MoveMask_Neon(v128 cmp)
 		{
-			if (Arm.Neon.IsNeonSupported && Arm.Neon.IsNeonArmv82FeaturesSupported)
+			if (Arm.Neon.IsNeonSupported)
+			if (Arm.Neon.IsNeonArmv82FeaturesSupported)
 			{
 				// Emulates pmovmskb for ARM NEON by extracting high bits of each byte into a 16-bit integer mask.
 				var low = Arm.Neon.vgetq_lane_u64(cmp, 0);

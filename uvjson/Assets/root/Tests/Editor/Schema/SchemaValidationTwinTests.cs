@@ -4,7 +4,8 @@ using System.Text;
 using NUnit.Framework;
 using Saesentsessis.Json.Schema;
 using Saesentsessis.Json.Schema.Jobs;
-using Saesentsessis.Json.Schema.Runtime;
+using Saesentsessis.Json.Schema.Results;
+using Saesentsessis.Json.Schema.Validation;
 using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
 using Unity.Jobs;
@@ -58,6 +59,25 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 			yield return Case("#decimal(max: 1e300)", "2e300", false);
 			yield return Case("#decimal(min: 1e-300)", "5e-301", false);
 			yield return Case("#decimal(min: 0.25, max: 0.75)", "0.333333333333333", true);
+			// Too large for a double, with and without limits; small and padded exponents are not
+			yield return Case("#decimal", "1e999", false);
+			yield return Case("#decimal", "-1e999", false);
+			yield return Case("#decimal", "1e1000", false);
+			yield return Case("#decimal", "1e309", false);
+			yield return Case("#decimal", "1.7976931348623157e308", true);
+			yield return Case("#decimal", "-1.7976931348623157E+308", true);
+			yield return Case("#decimal", "1.7976931348623159e308", false);
+			yield return Case("#decimal", "1e-1000", true);
+			yield return Case("#decimal", "1e0001", true);
+			yield return Case("#decimal", "0e1000", true);
+			yield return Case("#decimal", "100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", false);
+			yield return Case("#decimal", "100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000e-20", true);
+			yield return Case("#decimal(max: 5)", "-1e1000", false);
+			yield return Case("#decimal(max: 5)", "-1e999", false);
+			yield return Case("#decimal(min: 1, max: 20)", "1e0001", true);
+			yield return Case("#decimal(min: 1)", "1e-1000", false);
+			yield return Case("#decimal(max: 100)", "100.0000000000005", true);
+			yield return Case("#decimal(max: 100)", "100.00000000001", false);
 			yield return Case("#decimal", "1.", false);
 			yield return Case("#decimal", "1e", false);
 
@@ -73,15 +93,91 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 			yield return Case("#string", "\"0123456789abcdefghijklmnopqrstuvwxyz", false);
 			yield return Case("#bool", "\"true\"", false);
 
+			// String limits count like string.Length in both encodings, escapes decoded
+			yield return Case("#string(min: 3, max: 5)", "\"ab\"", false);
+			yield return Case("#string(min: 3, max: 5)", "\"abc\"", true);
+			yield return Case("#string(min: 3, max: 5)", "\"abcde\"", true);
+			yield return Case("#string(min: 3, max: 5)", "\"abcdef\"", false);
+			yield return Case("#string(min: 3, max: 5)", "\"\\n\\t\"", false);
+			yield return Case("#string(min: 3, max: 5)", "\"\\n\\t\\\\\"", true);
+			yield return Case("#string(max: 5)", "\"\\u0041\\u0042\\u0043\\u0044\\u0045\"", true);
+			yield return Case("#string(max: 5)", "\"\\u0041\\u0042\\u0043\\u0044\\u0045f\"", false);
+			yield return Case("#string(min: 3, max: 5)", "\"Жіл日本\"", true);
+			yield return Case("#string(min: 3, max: 5)", "\"Жі\"", false);
+			yield return Case("#string(min: 3, max: 5)", "\"😀😀\"", true);
+			yield return Case("#string(min: 3, max: 5)", "\"😀😀😀\"", false);
+			yield return Case("#string(empty: true, max: 2)", "\"\"", true);
+			yield return Case("#string(empty: true, max: 2)", "\"abc\"", false);
+			yield return Case("[ #string(max: 40) ]", "[ \"0123456789abcdefghijklmnopqrstuvwxyz\"  \n , \"\" ]", false);
+			yield return Case("[ #string(min: 36, max: 36) ]",
+				"[ \"0123456789abcdefghijklmnopqrstuvwxyz\"  \n , \"0123456789abcdefghijklmnopqrstuvwxyz\"]", true);
+
 			// Literals
 			yield return Case("#bool", "true", true);
 			yield return Case("#bool", "false", true);
 			yield return Case("#bool", "tru", false);
 			yield return Case("#bool", "fals", false);
 			yield return Case("#bool", "null", false);
-			yield return Case("#null", "null", true);
-			yield return Case("#null", "nul", false);
-			yield return Case("#null", "0", false);
+
+			// #nullable, before every type
+			yield return Case("#nullable #bool", "null", true);
+			yield return Case("#nullable #bool", "nul", false);
+			yield return Case("#nullable #bool", "nullx", false);
+			yield return Case("#nullable #bool", "true", true);
+			yield return Case("#nullable #bool", "0", false);
+			yield return Case("#nullable #string(min: 2)", "null", true);
+			yield return Case("#nullable #string(min: 2)", "\"n\"", false);
+			yield return Case("#nullable #number(max: 5)", " null ", true);
+			yield return Case("#nullable #number(max: 5)", "6", false);
+			yield return Case("#nullable #decimal", "null", true);
+			yield return Case("#nullable { \"a\": #number }", "null", true);
+			yield return Case("#nullable { \"a\": #number }", "{\"a\":null}", false);
+			yield return Case("{ \"a\": #nullable #number }", "{\"a\":null}", true);
+			yield return Case("{ \"a\": #nullable #number }", "{}", false);
+			yield return Case("{ #optional \"a\": #nullable #number, \"b\": #number }", "{\"b\":1}", true);
+			yield return Case("[ #nullable #number ]", "[1, null, 2, null]", true);
+			yield return Case("[ #nullable #number ]", "null", false);
+			yield return Case("#nullable [ #number ]", "null", true);
+			yield return Case("#nullable [ #number ]", "[null]", false);
+			yield return Case("#nullable #unique [ #number ]", "[1, 1]", false);
+			yield return Case("#unique [ #nullable #number ]", "[1, null, 2, null]", false);
+			yield return Case("#unique(id) [ #nullable { \"id\": #nullable #string } ]", "[null, {\"id\":null}, null, {\"id\":\"a\"}]", true);
+			yield return Case("#unique(id) [ #nullable { \"id\": #nullable #string } ]", "[null, {\"id\":null}, null, {\"id\":null}]", false);
+
+			// #any: whatever is valid JSON without duplicate keys
+			foreach (var any in new[] { "null", "true", "-1.5e+3", "\"\"", "\"text\"", "{}", "[]", "{\"a\":{\"b\":[1,null]},\"c\":\"x\"}" })
+			{
+				yield return Case("#any", any, true);
+				yield return Case("[ #any ]", $"[{any}, {any}]", true);
+				yield return Case("{ \"a\": #any, \"b\": #number }", $"{{\"a\": {any}, \"b\": 1}}", true);
+				yield return Case("{ \"a\": #any, \"b\": #number }", $"{{\"a\": {any}, \"b\": true}}", false);
+			}
+
+			yield return Case("[ #any ]", "[1, \"two\", null, {\"three\": 3}, [4, false], 5.5]", true);
+			yield return Case("[ #any ]", "{}", false);
+			yield return Case("[ #any ]", "[1, x]", false);
+			yield return Case("[ #any ]", "[1, {\"a\": 1, \"a\": 2}]", false);
+			yield return Case("[ #any ]", "[{\"a\": [1, 2}]", false);
+			yield return Case("[ #any ]", "[01]", false);
+			yield return Case("[ #any ]", "[\"\\x\"]", false);
+			yield return Case("{ \"a\": #any }", "{}", false);
+			yield return Case("#any", "", false);
+			yield return Case("#any", "nul", false);
+			yield return Case("#any", "1 2", false);
+
+			// #unique arrays, and keys that nothing declares
+			yield return Case("#unique [ #number ]", "[1, 2, 30, 4000000]", true);
+			yield return Case("#unique [ #number ]", "[1, 2, 30, 2]", false);
+			yield return Case("#unique [ #decimal ]", "[1.5, 2, 3e1, 30]", false);
+			yield return Case("#unique [ #string ]", "[\"a\", \"\\u0062\", \"b\"]", false);
+			yield return Case("#unique [ #string ]", "[\"twelve chars\", \"twelve chars!\", \"twelve char\"]", true);
+			yield return Case("#unique [ #bool ]", "[true, false, true]", false);
+			yield return Case("#unique(id) [ { \"id\": #string, \"n\": #number } ]", "[{\"id\":\"x\",\"n\":1},{\"n\":1,\"id\":\"y\"}]", true);
+			yield return Case("#unique(id) [ { \"id\": #string, \"n\": #number } ]", "[{\"id\":\"x\",\"n\":1},{\"n\":1,\"id\":\"x\"}]", false);
+			yield return Case("#unique(n) [ { \"n\": #decimal } ]", "[{\"n\":1},{\"n\":1.0}]", false);
+			yield return Case("#flexible {}", "{\"a\":1,\"long enough key\":2,\"a\":3}", false);
+			yield return Case("#flexible {}", "{\"long enough key\":1,\"long \\u0065nough key\":2}", false);
+			yield return Case("#flexible { \"a\": #number }", "{\"a\":1,\"\u0416\":[{\"b\":1},{\"b\":1}],\"b\":2}", true);
 
 			// Objects
 			const string objectSchema = "{ \"a\": #number, #optional \"b\": #string }";
@@ -99,7 +195,7 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 			yield return Case(objectSchema, "{\"a\": 1, \"a\": 2}", false);
 			yield return Case(objectSchema, "{\"a\": 1, \"b\": \"x\", \"b\": \"y\"}", false);
 			yield return Case("#flexible { \"a\": #number }", "{\"a\": 1, \"a\": 2}", false);
-			yield return Case("#flexible { \"a\": #number }", "{\"a\": 1, \"c\": 1, \"c\": 2}", true);
+			yield return Case("#flexible { \"a\": #number }", "{\"a\": 1, \"c\": 1, \"c\": 2}", false);
 
 			// Arrays
 			yield return Case("[ #number ]", "[]", true);
@@ -138,12 +234,13 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 			Assert.AreEqual(utf16.ErrorCode, utf8.ErrorCode, "UTF-8 and UTF-16 report different errors.");
 
 			// Direct calls must match the jobs exactly (jobs wrap them)
-			var context = new JsonValidationContext(JsonValidationContext.DefaultMaxDepth, Allocator.Temp);
+			var context = new JsonValidationContext(JsonValidationContext.DefaultMaxDepth, Allocator.Persistent);
 			var view = schema.AsView();
 
 			JsonValidator.ValidateSchemaUtf8(Encoding.UTF8.GetBytes(json), view, JsonValidationOptions.None,
 				ref context, out var direct8);
 			JsonValidator.ValidateSchemaUtf16(json, view, JsonValidationOptions.None, ref context, out var direct16);
+			context.Dispose();
 
 			AssertSameResult(utf8, direct8, "UTF-8 direct call");
 			AssertSameResult(utf16, direct16, "UTF-16 direct call");
@@ -154,13 +251,14 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 			Assert.AreEqual(expected.ErrorCode, actual.ErrorCode, label);
 			Assert.AreEqual(expected.CharacterIndex, actual.CharacterIndex, label);
 			Assert.AreEqual(expected.ErrorMetadata, actual.ErrorMetadata, label);
+			Assert.AreEqual(expected.TokenLength, actual.TokenLength, label);
 		}
 
 		[Test]
 		public void MonkeySample_IsValid()
 		{
-			var schemaText = File.ReadAllText(TestUtils.GetPackageFilePath("Data/Monkey.uvjsonschema"));
-			var json = File.ReadAllText(TestUtils.GetPackageFilePath("Data/Monkey.json"));
+			var schemaText = File.ReadAllText(TestUtils.GetSamplePath("Data/Monkey.uvjsonschema"));
+			var json = File.ReadAllText(TestUtils.GetSamplePath("Data/Monkey.json"));
 
 			using var schema = TestUtils.CompileSchema(schemaText);
 
@@ -184,9 +282,7 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 					DataPtr = dataPtr,
 					Length = utf8.Length,
 					Result = result,
-					Nodes = schema.Nodes,
-					Properties = schema.Properties,
-					CanBeEmpty = false,
+					Schema = schema.AsView(),
 					Context = context
 				};
 
@@ -209,9 +305,7 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 					DataPtr = dataPtr,
 					Length = utf16.Length,
 					Result = result,
-					Nodes = schema.Nodes,
-					Properties = schema.Properties,
-					CanBeEmpty = false,
+					Schema = schema.AsView(),
 					Context = context
 				};
 

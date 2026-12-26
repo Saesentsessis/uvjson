@@ -2,8 +2,11 @@
 using System.Globalization;
 using System.Text;
 using NUnit.Framework;
-using Saesentsessis.Json.Schema;
+using Saesentsessis.Json.Schema.Results;
+using Saesentsessis.Json.Schema.Validation;
 using Saesentsessis.Json.Schema.Validation.Core;
+using Saesentsessis.Json.Schema.Validation.Core.Characters;
+using Saesentsessis.Json.Schema.Validation.Core.Validators;
 using Unity.Collections;
 
 namespace Saesentsessis.Tests.Editor.Json.Schema
@@ -116,7 +119,9 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 		[TestCase("{ \"a\": #string }", @"\xEF\xBB\xBF{""a"": ""\xC3\xA9""}", JsonOperationError.None, 0, 0)]
 		[TestCase("{ \"a\": #string }", @"{""a"": ""x\x09y""}", JsonOperationError.UnescapedControlCharacter, 8, 0x09)]
 		[TestCase("#flexible {}", @"{""k\x01"": 1}", JsonOperationError.UnescapedControlCharacter, 3, 0x01)]
-		[TestCase("#flexible { \"a\": #number }", @"{""a"": 1, ""\xC3\xA9"": ""\xED\xBF\xBF""}", JsonOperationError.InvalidValueToken, 10, 0xC3)]
+		[TestCase("#flexible { \"a\": #number }", @"{""a"": 1, ""\xC3\xA9"": ""\xED\xBF\xBF""}", JsonOperationError.InvalidUtf8Sequence, 16, 0xED)]
+		[TestCase("#flexible { \"a\": #number }", @"{""a"": 1, ""\xC0\xAF"": 1}", JsonOperationError.InvalidUtf8Sequence, 10, 0xC0)]
+		[TestCase("{ \"a\": #number }", @"{""a"": 1, ""\xC3\xA9"": 1}", JsonOperationError.UndeclaredObjectKey, 9, 0)]
 		[TestCase("#flexible {}", @"{""\xC3\xA9"": ""\xED\xBF\xBF""}", JsonOperationError.InvalidUtf8Sequence, 8, 0xED)]
 		[TestCase("[ #number ]", @"[1, 2]", JsonOperationError.None, 0, 0)]
 		public void Schema_ReportsTheFirstViolation(string schemaText, string pattern, JsonOperationError code, int index,
@@ -126,7 +131,7 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 			var view = schema.AsView();
 			var bytes = Bytes(pattern);
 
-			var context = JsonValidationContext.ForSchema(view, JsonValidationContext.DefaultMaxDepth, Allocator.Temp);
+			var context = JsonValidationContext.ForSchema(view, JsonValidationContext.DefaultMaxDepth, Allocator.Persistent);
 
 			try
 			{
@@ -136,8 +141,11 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 				var reference = JsonOperationResult.Succeeded;
 
 				fixed (byte* data = bytes)
-					new SchemaValidator<Utf8CodeUnits>(data, bytes.Length, view, false, JsonValidationContext.DefaultMaxDepth,
-						context.Scratch, context.ScratchWords, &reference).Run();
+					new SchemaValidator<Utf8CodeUnits>(data, bytes.Length, view, JsonValidationOptions.None,
+						JsonValidationContext.DefaultMaxDepth, context.Scratch, context.ScratchWords, context.SeenSet, &reference).Run();
+
+				fixed (byte* data = bytes)
+					JsonErrorToken<Utf8CodeUnits>.Locate(data, bytes.Length, &reference);
 
 				AssertResult(reference, code, index, metadata, "step 3 schema UTF-8");
 			}
@@ -170,7 +178,7 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 
 		private static JsonOperationResult Structural(byte[] utf8, string utf16)
 		{
-			var context = new JsonValidationContext(JsonValidationContext.DefaultMaxDepth, Allocator.Temp);
+			var context = new JsonValidationContext(JsonValidationContext.DefaultMaxDepth, Allocator.Persistent);
 			JsonOperationResult result;
 
 			if (utf16 == null)
@@ -213,7 +221,7 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 			Assert.AreEqual(index, actual.CharacterIndex, $"{what}: position of {code}");
 
 			if (metadata != 0)
-				Assert.AreEqual((ulong)metadata, actual.ErrorMetadata, $"{what}: metadata of {code}");
+				Assert.AreEqual((uint)metadata, (uint)actual.ErrorMetadata, $"{what}: metadata of {code}");
 		}
 
 		/// <summary>The pattern's characters as bytes, with each "\xNN" as one raw byte.</summary>

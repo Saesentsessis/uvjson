@@ -1,7 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Threading;
 using Saesentsessis.Json.Schema.Authoring;
-using Saesentsessis.Json.Schema.Runtime;
 using Saesentsessis.Json.Schema.Utils;
 using Unity.Collections;
 using UnityEngine;
@@ -11,14 +11,21 @@ using EntityId = System.Int32;
 
 namespace Saesentsessis.Json.Schema
 {
-	[CreateAssetMenu(fileName = "New JSON Schema", menuName = "Saesentsessis/JsonSchema/Schema Asset")]
+	[CreateAssetMenu(fileName = "New JSON Schema", menuName = "Saesentsessis/uvjson/Schema Asset")]
 	public class JsonSchemaDescriptorAsset : JsonSchemaDescriptor, ISerializationCallbackReceiver
 	{
-		[SerializeReference, SubclassSelector] private IJsonSchemaNode root;
+#if UVJSON_MACKYSOFT
+		[SerializeReference, SubclassSelector]
+#else
+		[SerializeReference, SubclassPicker]
+#endif
+		private IJsonSchemaNode root;
 
 #if UNITY_EDITOR
 		[NonSerialized] private Dictionary<int, string> _nodeNameMap;
 		[NonSerialized] private Dictionary<int, string> _propertyNameMap;
+
+		private static int _changeCount;
 #endif
 		
 		[NonSerialized] private NativeJsonSchema _runtimeSchema;
@@ -26,6 +33,12 @@ namespace Saesentsessis.Json.Schema
 #if UNITY_EDITOR
 		public IReadOnlyDictionary<int, string> NodeNameMap => _nodeNameMap;
 		public IReadOnlyDictionary<int, string> PropertyNameMap => _propertyNameMap;
+
+		/// <summary>Goes up whenever any of these assets changes, or drops its compiled schema.</summary>
+		public static int ChangeCount => _changeCount;
+
+		/// <summary>Goes up each time this schema is compiled.</summary>
+		public int CompileCount { get; private set; }
 #endif
 		
 		public override bool IsRuntimeSchemaCreated => _runtimeSchema.IsCreated;
@@ -40,6 +53,15 @@ namespace Saesentsessis.Json.Schema
 				
 				return ref _runtimeSchema;
 			}
+		}
+
+		/// <summary>
+		/// Why the schema can't be compiled: a value without a type, a key that an object declares twice, limits that contradict each other, or
+		/// references that lead nowhere, also in the assets it refers to. <see cref="RuntimeSchema"/> throws an <see cref="ArgumentException"/> with the same text.
+		/// </summary>
+		public bool TryGetError(out string error)
+		{
+			return JsonSchemaNodeCompiler.TryFindError(root, out error);
 		}
 
 		private void OnDisable()
@@ -63,7 +85,10 @@ namespace Saesentsessis.Json.Schema
 			
 			if (_runtimeSchema.IsCreated)
 				return;
-			
+
+			if (TryGetError(out var error))
+				throw new ArgumentException($"JSON schema \"{name}\": {error}");
+
 #if UNITY_6000_0_OR_NEWER
 			var entityId = GetEntityId();
 #else
@@ -74,7 +99,8 @@ namespace Saesentsessis.Json.Schema
 			using var entityNodeMap = new NativeHashMap<EntityId, int>(4, Allocator.Temp);
 			
 			_runtimeSchema = JsonSchemaNodeCompiler.Compile(root, entityId, allocator, entityNodeMap);
-			
+			CompileCount++;
+
 			_nodeNameMap ??= new Dictionary<int, string>();
 			_propertyNameMap ??= new Dictionary<int, string>();
 			
@@ -161,6 +187,11 @@ namespace Saesentsessis.Json.Schema
 		private void DisposeSchema()
 		{
 			_runtimeSchema.Dispose();
+
+#if UNITY_EDITOR
+			// Assets can be loaded on another thread
+			Interlocked.Increment(ref _changeCount);
+#endif
 		}
 
 		private void Reset()

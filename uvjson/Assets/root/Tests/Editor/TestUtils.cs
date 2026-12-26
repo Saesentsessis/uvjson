@@ -1,7 +1,7 @@
 ﻿using System.IO;
 using System.Text;
 using NUnit.Framework;
-using Saesentsessis.Json.Schema.Runtime;
+using Saesentsessis.Json.Schema;
 using Unity.Collections;
 using Unity.Jobs.LowLevel.Unsafe;
 using UnityEngine;
@@ -25,10 +25,11 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 
 			using var externalNodes = new NativeList<RuntimeJsonSchemaNode>(0, Allocator.TempJob);
 			using var externalProperties = new NativeList<RuntimeJsonSchemaProperty>(0, Allocator.TempJob);
+			using var externalKeys = new NativeList<byte>(0, Allocator.TempJob);
 			using var externalAnchors = new NativeHashMap<int, int>(0, Allocator.TempJob);
 
 			return new NativeJsonSchema(buffer.GetSubArray(0, bytes.Length), externalNodes, externalProperties,
-				externalAnchors, Allocator.Persistent);
+				externalKeys, externalAnchors, Allocator.Persistent);
 		}
 
 		/// <summary>
@@ -39,14 +40,29 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 		/// Works both where the package is installed (Packages/, file: or registry) and in the
 		/// development project, where the package sources live in Assets/root and aren't a package.
 		/// </remarks>
-		public static string GetPackageFilePath(string relativePath)
+		public static string GetPackageFilePath(string relativePath) => Path.Combine(GetPackageRoot(), relativePath);
+
+		/// <summary>
+		/// Absolute path of a sample document or schema (e.g. "Data/Monkey.json"). They are next to the package in its repository and not part of it,
+		/// so tests that need one are ignored elsewhere.
+		/// </summary>
+		public static string GetSamplePath(string relativePath)
+		{
+			var path = Path.GetFullPath(Path.Combine(GetPackageRoot(), "..", relativePath));
+
+			if (File.Exists(path) == false)
+				Assert.Ignore($"{relativePath} is only in the package's repository.");
+
+			return path;
+		}
+
+		private static string GetPackageRoot()
 		{
 			var packageInfo = PackageInfo.FindForAssembly(typeof(TestUtils).Assembly);
-			var packageRoot = packageInfo != null
+
+			return packageInfo != null
 				? packageInfo.resolvedPath
 				: Path.Combine(Application.dataPath, "root");
-
-			return Path.Combine(packageRoot, relativePath);
 		}
 
 		public static MemoryBuffer<byte> FileOpenRead(string path, int alignment = JobsUtility.CacheLineSize, Allocator allocator = Allocator.TempJob)

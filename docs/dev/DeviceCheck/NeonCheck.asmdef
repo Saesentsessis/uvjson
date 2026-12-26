@@ -1,5 +1,5 @@
 {
     "name": "NeonCheck",
-    "references": [ "Saesentsessis.Json.Schema.Runtime", "Unity.Collections", "Unity.Burst" ],
+    "references": [ "Saesentsessis.Json.Schema.Runtime", "Unity.Collections", "Unity.Burst", "NeonCheck.Shared" ],
     "allowUnsafeCode": true
 }

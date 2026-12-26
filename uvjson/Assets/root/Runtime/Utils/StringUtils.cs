@@ -7,7 +7,7 @@ using UnityEngine;
 namespace Saesentsessis.Json.Schema.Utils
 {
 	[BurstCompile]
-	public static class StringUtils
+	internal static class StringUtils
 	{
 		internal const ulong FNV64Offset = 14695981039346656037;
 		internal const ulong FNV64Prime = 1099511628211;

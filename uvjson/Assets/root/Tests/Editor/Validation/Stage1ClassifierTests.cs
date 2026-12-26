@@ -3,7 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using NUnit.Framework;
-using Saesentsessis.Json.Schema.Validation.Core;
+using Saesentsessis.Json.Schema.Validation.Core.Characters;
+using Saesentsessis.Json.Schema.Validation.Core.Structure;
 using Unity.Burst;
 using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
@@ -80,7 +81,7 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 				CheckAll(Encoding.UTF8.GetBytes(json));
 
 			foreach (var path in new[] { "Data/Monkey.json", "Data/Int64_array_x1024_full_range.json" })
-				CheckAll(File.ReadAllBytes(TestUtils.GetPackageFilePath(path)));
+				CheckAll(File.ReadAllBytes(TestUtils.GetSamplePath(path)));
 		}
 
 		[Test]

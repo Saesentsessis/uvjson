@@ -4,8 +4,11 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using NUnit.Framework;
-using Saesentsessis.Json.Schema;
-using Saesentsessis.Json.Schema.Validation.Core;
+using Saesentsessis.Json.Schema.Results;
+using Saesentsessis.Json.Schema.Validation;
+using Saesentsessis.Json.Schema.Validation.Core.Characters;
+using Saesentsessis.Json.Schema.Validation.Core.Structure;
+using Saesentsessis.Json.Schema.Validation.Core.Validators;
 using Unity.Burst;
 using Unity.Collections.LowLevel.Unsafe;
 using Unity.Jobs;
@@ -205,6 +208,22 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 				// And the last 64 prefixes of each
 				for (var length = Math.Max(0, bytes.Length - 64); length < bytes.Length; length++)
 					AssertAllMatch(bytes.AsSpan(0, length).ToArray(), null, false, MaxDepth, Path.GetFileName(path));
+			}
+		}
+
+		[TestCase(SimdjsonDataTests.CheckerFolder)]
+		[TestCase(SimdjsonDataTests.ExamplesFolder)]
+		public void SimdjsonData_Match(string corpus)
+		{
+			var folder = ConformanceTests.FindCorpus(corpus);
+
+			if (folder == null)
+				Assert.Ignore($"{corpus} not found.");
+
+			foreach (var path in Directory.GetFiles(folder, "*.*json", SearchOption.AllDirectories))
+			{
+				var bytes = File.ReadAllBytes(path);
+				AssertAllMatch(bytes, SimdjsonDataTests.DecodeOrNull(bytes), false, MaxDepth, Path.GetFileName(path));
 			}
 		}
 

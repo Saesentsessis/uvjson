@@ -7,7 +7,7 @@ using Unity.Mathematics;
 namespace Saesentsessis.Json.Schema.Utils
 {
 	[BurstCompile]
-	public static partial class ParsingUtils
+	internal static partial class ParsingUtils
 	{
 		/// <summary>
 		/// Digits from 0 to 9 inclusive

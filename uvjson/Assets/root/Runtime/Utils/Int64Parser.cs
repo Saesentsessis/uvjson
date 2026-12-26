@@ -6,7 +6,7 @@ using Unity.Mathematics;
 namespace Saesentsessis.Json.Schema.Utils
 {
 	[BurstCompile]
-	public static unsafe partial class Int64Parser
+	internal static unsafe partial class Int64Parser
 	{
 		// 9 999 999 999 999 999 999 < 2^64, so it still fits a ulong accumulator
 		public const int MaxDigits = 19;
@@ -242,23 +242,23 @@ namespace Saesentsessis.Json.Schema.Utils
  
 			if (length <= 8)
 			{
-				result = Parse8DigitsUtf8(LoadDigitsRightAligned(utf8Ptr, length));
+				result = Parse8Digits(LoadDigitsRightAligned(utf8Ptr, length));
 			}
 			else if (length <= 16)
 			{
 				// first (length - 8) digits + last 8 digits. The last 8 are read as one overlapping load that
 				// ends exactly at the end of the number, so nothing outside the range is touched.
-				var head = Parse8DigitsUtf8(LoadDigitsRightAligned(utf8Ptr, length - 8));
-				var tail = Parse8DigitsUtf8(MemoryUtils.Load64(utf8Ptr + length - 8) & LowNibblesUtf8);
+				var head = Parse8Digits(LoadDigitsRightAligned(utf8Ptr, length - 8));
+				var tail = Parse8Digits(MemoryUtils.Load64(utf8Ptr + length - 8) & LowNibblesUtf8);
 				result = head * 100_000_000UL + tail;
 			}
 			else
 			{
 				// 17..19 digits: 1..3 leading digits, then two full blocks of 8. The three conversions are
 				// independent of each other, so their multiply chains overlap in the pipeline.
-				var head = Parse8DigitsUtf8(LoadDigitsRightAligned(utf8Ptr, length - 16));
-				var mid = Parse8DigitsUtf8(MemoryUtils.Load64(utf8Ptr + length - 16) & LowNibblesUtf8);
-				var tail = Parse8DigitsUtf8(MemoryUtils.Load64(utf8Ptr + length - 8) & LowNibblesUtf8);
+				var head = Parse8Digits(LoadDigitsRightAligned(utf8Ptr, length - 16));
+				var mid = Parse8Digits(MemoryUtils.Load64(utf8Ptr + length - 16) & LowNibblesUtf8);
+				var tail = Parse8Digits(MemoryUtils.Load64(utf8Ptr + length - 8) & LowNibblesUtf8);
 				result = head * 10_000_000_000_000_000UL + mid * 100_000_000UL + tail;
 			}
  
@@ -483,7 +483,7 @@ namespace Saesentsessis.Json.Schema.Utils
 
 		// Bit 7 of byte is set if byte is not '0'..'9'.
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		private static ulong NonDigitMaskUtf8(ulong word)
+		internal static ulong NonDigitMaskUtf8(ulong word)
 		{
 			// digits -> 0..9, everything else -> 10..255
 			var x = word ^ ZerosUtf8;
@@ -494,7 +494,7 @@ namespace Saesentsessis.Json.Schema.Utils
 
 		// Bit 15 of char is set if char is not '0'..'9'.
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		private static ulong NonDigitMaskUtf16(ulong word)
+		internal static ulong NonDigitMaskUtf16(ulong word)
 		{
 			// digits -> 0..9, everything else -> 10..65535
 			var x = word ^ ZerosUtf16;
@@ -542,7 +542,7 @@ namespace Saesentsessis.Json.Schema.Utils
 		/// the two groups with a multiply whose upper half carries the result.
 		/// </summary>
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		private static ulong Parse8DigitsUtf8(ulong digits)
+		internal static ulong Parse8Digits(ulong digits)
 		{
 			const ulong mask = 0x000000FF000000FFUL;
 			const ulong mul1 = 0x000F424000000064UL; // 100 + (1_000_000 << 32)

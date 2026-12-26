@@ -9,13 +9,12 @@ namespace Saesentsessis.Editor.Json.Schema.Authoring
 	public class JsonStringSchemaDrawer : PropertyDrawer
 	{
 		private static readonly float FieldHeight = EditorGUIUtility.singleLineHeight + EditorGUIUtility.standardVerticalSpacing;
+		private static readonly GUIContent NullableLabel = new GUIContent("Nullable", "Null is accepted too: #nullable in a .uvjsonschema.");
 		
 		public override float GetPropertyHeight(SerializedProperty property, GUIContent label)
 		{
-			if (property.isExpanded == false)
-				return EditorGUIUtility.singleLineHeight;
-			
-			return EditorGUI.GetPropertyHeight(property, label, false) + FieldHeight;
+			// The options, the minimum, the maximum and whether it is nullable
+			return 4 * FieldHeight - EditorGUIUtility.standardVerticalSpacing;
 		}
 
 		public override void OnGUI(Rect position, SerializedProperty property, GUIContent label)
@@ -37,9 +36,9 @@ namespace Saesentsessis.Editor.Json.Schema.Authoring
 			
 			rect.y += FieldHeight;
 			
-			EditorGUI.BeginDisabledGroup((options & JsonStringOptions.CanBeEmpty) != 0 || (options & JsonStringOptions.MinLength) == 0);
+			EditorGUI.BeginDisabledGroup((options & JsonStringOptions.MinLength) == 0);
 
-			EditorGUI.PropertyField(rect, minProperty);
+			DelayedFields.Integer(rect, minProperty, 0, int.MaxValue);
 			
 			EditorGUI.EndDisabledGroup();
 			
@@ -47,10 +46,14 @@ namespace Saesentsessis.Editor.Json.Schema.Authoring
 			
 			EditorGUI.BeginDisabledGroup((options & JsonStringOptions.MaxLength) == 0);
 			
-			EditorGUI.PropertyField(rect, maxProperty);
+			DelayedFields.Integer(rect, maxProperty, 0, int.MaxValue);
 			
 			EditorGUI.EndDisabledGroup();
-			
+
+			rect.y += FieldHeight;
+
+			EditorGUI.PropertyField(rect, property.FindPropertyRelative("nullable"), NullableLabel);
+
 			EditorGUI.EndProperty();
 		}
 		
@@ -59,12 +62,18 @@ namespace Saesentsessis.Editor.Json.Schema.Authoring
 		{
 			var newOptions = (JsonStringOptions)optionsProperty.intValue;
 
-			if ((oldOptions & JsonStringOptions.CanBeEmpty) != (newOptions & JsonStringOptions.CanBeEmpty)
-			    && (newOptions & JsonStringOptions.CanBeEmpty) != 0)
-				minProperty.uintValue = 0;
-			
+			// The two exclude each other: a minimum that was just ticked replaces "can be empty", otherwise the minimum goes
+			if ((newOptions & JsonStringOptions.CanBeEmpty) != 0 && (newOptions & JsonStringOptions.MinLength) != 0)
+			{
+				newOptions &= (oldOptions & (JsonStringOptions.CanBeEmpty | JsonStringOptions.MinLength)) == JsonStringOptions.CanBeEmpty
+					? ~JsonStringOptions.CanBeEmpty
+					: ~JsonStringOptions.MinLength;
+				optionsProperty.intValue = (int)newOptions;
+			}
+
+			// Strings have at least one character unless they can be empty
 			if ((oldOptions & JsonStringOptions.MinLength) != (newOptions & JsonStringOptions.MinLength))
-				minProperty.uintValue = 0;
+				minProperty.uintValue = (newOptions & JsonStringOptions.MinLength) != 0 ? 1U : 0U;
 
 			if ((oldOptions & JsonStringOptions.MaxLength) != (newOptions & JsonStringOptions.MaxLength))
 				maxProperty.uintValue = (newOptions & JsonStringOptions.MaxLength) != 0 ? int.MaxValue : 0U;

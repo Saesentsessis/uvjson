@@ -12,7 +12,7 @@
 # (default Windows; ARMV8A_AARCH64 needs Android). Compile errors (BC1200, ...) land in all.s.
 #
 # Then: python -I asm_body.py <out dir>/all.s '<label substring>' <Method>
-# If bcl crashes (segfault), delete <out dir>/out, tmp and cache and run again.
+# A crash of bcl is retried; use a new <out dir> for changed code.
 set -euo pipefail
 
 V="$1"
@@ -48,5 +48,30 @@ EOF
 
 # Run from the out dir: the compiler writes relative to its current directory
 cd "$V"
-"$BURST/.Runtime/bcl.exe" @"$V/asm.rsp" > "$V/all.s" 2>&1
-echo "lines: $(wc -l < "$V/all.s")"
+# bcl 1.8.29 often crashes partway. With its cache kept and the output emptied, the next run goes on from the libraries it
+# has finished. all.s collects the listings of every attempt, so a method can be in it twice
+: > "${V:?}/all.s"
+for ATTEMPT in $(seq 1 12); do
+	rm -rf "${V:?}/out" "${V:?}/tmp"; mkdir -p "$V/out" "$V/tmp"
+	if "$BURST/.Runtime/bcl.exe" @"$V/asm.rsp" > "$V/attempt.s" 2>&1; then DONE=1; else DONE=0; fi
+	cat "$V/attempt.s" >> "$V/all.s"
+	[ "$DONE" = 1 ] && break
+done
+echo "lines: $(wc -l < "$V/all.s"), attempts: $ATTEMPT, compile errors: $(grep -cE 'error.*BC[0-9]{4}|BC[0-9]{4}:' "$V/all.s" || true)"
+[ "$DONE" = 1 ] || { echo "NOT COMPLETE: bcl crashed in every attempt"; exit 1; }
+
+# Burst 1.8.29 can drop the rest of a method and leave an abort without any error (a direct IsXxxSupported test around a
+# block that branches out). Aborts outside its own initialisation code are that, or a real throw: look at the method.
+python -I - "$V/all.s" <<'PY'
+import re, sys
+name, found = None, {}
+for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
+    label = re.match(r'^"?([^"\t\s.][^"]*)"?:\s*(//.*|#.*)?$', line.rstrip())
+    if label and not label[1].startswith(("Ltmp", "L.")):
+        name = label[1]
+    elif name and not name.startswith("burst.initialize") and re.search(r"^\t(ldr|call|jmp|mov|bl|movw).*burst_abort_Ptr", line):
+        found[name] = found.get(name, 0) + 1
+for name, count in found.items():
+    print(f"ABORT x{count} in {name[:400]}")
+print(f"{len(found)} methods with aborts")
+PY

@@ -3,6 +3,7 @@
     "rootNamespace": "",
     "references": [
         "Saesentsessis.Json.Schema.Runtime",
+        "Saesentsessis.Json.Schema.Editor",
         "Saesentsessis.Json.Schema.Authoring",
         "Unity.Collections",
         "Unity.Mathematics"

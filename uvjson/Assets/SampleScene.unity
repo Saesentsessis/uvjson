@@ -201,11 +201,11 @@ MonoBehaviour:
     version: 2
     RefIds:
     - rid: 6366087815033257984
-      type: {class: IsValidJson, ns: Saesentsessis.Json.Schema.Validation.Implementations, asm: Saesentsessis.Json.Schema.Runtime}
+      type: {class: IsValidJson, ns: Saesentsessis.Json.Schema.Validation.Implementations, asm: Saesentsessis.Json.Schema.Benchmark}
       data:
         allowEmpty: 1
     - rid: 6366087815033257985
-      type: {class: IsValidJsonSchema, ns: Saesentsessis.Json.Schema.Validation.Implementations, asm: Saesentsessis.Json.Schema.Runtime}
+      type: {class: IsValidJsonSchema, ns: Saesentsessis.Json.Schema.Validation.Implementations, asm: Saesentsessis.Json.Schema.Benchmark}
       data:
         schema: {fileID: -5475051401550479605, guid: ba1a5ec558aae3e43a5c8c05d682fa93, type: 3}
         allowEmpty: 1
