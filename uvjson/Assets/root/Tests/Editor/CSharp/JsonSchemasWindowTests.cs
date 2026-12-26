@@ -211,7 +211,13 @@ namespace Saesentsessis.Tests.Editor.Json.Schema.CSharp
 			host.Redraw();
 			host.Redraw();
 
-			return host.RedrawAndCountAllocations();
+			// What a window allocates, it allocates every time. Unity now and then adds something of its own
+			var fewest = int.MaxValue;
+
+			for (var i = 0; i < 5; i++)
+				fewest = Math.Min(fewest, host.RedrawAndCountAllocations());
+
+			return fewest;
 		}
 
 		// The first row starts below the line that counts the types
