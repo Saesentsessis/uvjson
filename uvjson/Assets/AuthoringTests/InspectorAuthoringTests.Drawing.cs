@@ -106,6 +106,16 @@ namespace Saesentsessis.Tests.Editor.Json.Schema.Authoring
 		}
 
 		[Test]
+		public void UnsignedLimits_ApplyOnEnter()
+		{
+			var asset = CreateAsset(root => SetUnsigned(root, Whole | JsonNumberOptions.InRange, 3, ulong.MaxValue));
+
+			AssertAppliesOnEnter(asset, 4, '7', () => unchecked((ulong)((JsonNumberSchema)asset.Root).Min), 3ul, 7ul);
+			AssertAppliesOnEnter(asset, 5, '8', () => unchecked((ulong)((JsonNumberSchema)asset.Root).Max), ulong.MaxValue, 8ul);
+			AssertAppliesOnEnter(asset, 5, '-', () => unchecked((ulong)((JsonNumberSchema)asset.Root).Max), 8ul, 8ul);
+		}
+
+		[Test]
 		public void DecimalLimits_ApplyOnEnter()
 		{
 			var asset = CreateAsset(root => SetNumber(root, JsonNumberOptions.InRange, BitConverter.DoubleToInt64Bits(1.5),

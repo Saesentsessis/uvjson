@@ -24,7 +24,7 @@ namespace Saesentsessis.Json.Schema.Authoring
 		internal struct Header
 		{
 			/// <summary>"uvj" and the version of the layout, raised whenever it or a stored struct changes.</summary>
-			public const int CurrentFormat = 0x03_6A_76_75;
+			public const int CurrentFormat = 0x04_6A_76_75;
 
 			public int NodeCount;
 			public int PropertyCount;

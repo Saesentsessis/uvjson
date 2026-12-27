@@ -3,6 +3,10 @@
 Namespace `Saesentsessis.Json.Schema.Jobs`. They call [JsonValidator](JsonValidator.md) and nothing else, so write your own job if you want
 to do more in it, as shown in the [README](https://github.com/Saesentsessis/uvjson#in-a-job).
 
+> [!TIP]
+> To validate one document in a job, use the [Schedule functions](JsonValidator.md#in-a-job) of `JsonValidator`. They need no unsafe code. The jobs for one
+> document on this page take pointers, for text that isn't in an array or a `string`, or if you want to use one context for several jobs in a row.
+
 For many documents see [ValidateJsonBatchJob](#validatejsonbatchjob), or [JsonBatch](JsonBatch.md), which needs less code. The others validate one
 document:
 

@@ -5,10 +5,17 @@ using Unity.Collections.LowLevel.Unsafe;
 
 namespace Saesentsessis.Json.Schema.Compiler
 {
-	/// <summary>What the schema compiler looks up for each value: the keys and nodes there are already.</summary>
+	/// <summary>What the schema compiler looks up for each value: the keys, names and nodes there are already.</summary>
 	internal unsafe struct SchemaCompilerTables : IDisposable
 	{
 		public SchemaKeyTable Keys;
+
+		/// <summary>Of the file being compiled.</summary>
+		public SchemaNameTable Names;
+
+		/// <summary>Of all files, because objects are compared with the ids in them.</summary>
+		public UnsafeList<SchemaLocalId> LocalIds;
+
 		private SchemaIndexTable _nodes;
 
 		// Of each key, the object being compiled that has it (or the innermost one of them)
@@ -18,6 +25,8 @@ namespace Saesentsessis.Json.Schema.Compiler
 		public SchemaCompilerTables(int keyCapacity, int nodeCapacity, Allocator allocator)
 		{
 			Keys = new SchemaKeyTable(keyCapacity, allocator);
+			Names = new SchemaNameTable(8, allocator);
+			LocalIds = new UnsafeList<SchemaLocalId>(8, allocator);
 			_nodes = new SchemaIndexTable(nodeCapacity, allocator);
 			_keyOwners = new UnsafeList<int>(keyCapacity, allocator);
 			_lastObject = 0;
@@ -26,8 +35,17 @@ namespace Saesentsessis.Json.Schema.Compiler
 		public void Dispose()
 		{
 			Keys.Dispose();
+			Names.Dispose();
+			LocalIds.Dispose();
 			_nodes.Dispose();
 			_keyOwners.Dispose();
+		}
+
+		/// <summary>A new local id.</summary>
+		public int AddLocalId(int target, int name)
+		{
+			LocalIds.Add(new SchemaLocalId { Target = target, Name = name, Resolved = NativeJsonSchema.InvalidNodeIndex });
+			return -LocalIds.Length;
 		}
 
 		/// <summary>An id for the next object, which no other has.</summary>
@@ -64,15 +82,6 @@ namespace Saesentsessis.Json.Schema.Compiler
 			nodes.Add(node);
 			_nodes.Add(hash, nodes.Length - 1);
 			return nodes.Length - 1;
-		}
-
-		/// <summary>For nodes that were in the list before: the first of equal ones is the one that counts.</summary>
-		public void AddNodes(in NativeList<RuntimeJsonSchemaNode> nodes)
-		{
-			var nodesPtr = (ulong*)nodes.GetUnsafeReadOnlyPtr();
-
-			for (var i = 0; i < nodes.Length; i++)
-				_nodes.Add(Hash(nodesPtr + i * 3L), i);
 		}
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]

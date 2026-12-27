@@ -13,25 +13,15 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 {
 	public static class TestUtils
 	{
-		// The schema compiler reads in 8-byte blocks; the importer pads its buffer the same way.
-		private const int SchemaPadding = 8;
-
 		/// <summary>Compiles <c>.uvjsonschema</c> text without the importer. Dispose the result.</summary>
 		public static NativeJsonSchema CompileSchema(string schemaText)
 		{
-			var bytes = Encoding.UTF8.GetBytes(schemaText);
+			var utf8 = Encoding.UTF8.GetBytes(schemaText);
 
-			// TempJob, not Temp: the compiler runs these through a job.
-			using var buffer = new NativeArray<byte>(bytes.Length + SchemaPadding, Allocator.TempJob);
-			NativeArray<byte>.Copy(bytes, buffer, bytes.Length);
+			if (NativeJsonSchema.TryCompile(utf8, Allocator.Persistent, out var schema, out var result))
+				return schema;
 
-			using var externalNodes = new NativeList<RuntimeJsonSchemaNode>(0, Allocator.TempJob);
-			using var externalProperties = new NativeList<RuntimeJsonSchemaProperty>(0, Allocator.TempJob);
-			using var externalKeys = new NativeList<byte>(0, Allocator.TempJob);
-			using var externalAnchors = new NativeHashMap<int, int>(0, Allocator.TempJob);
-
-			return new NativeJsonSchema(buffer.GetSubArray(0, bytes.Length), externalNodes, externalProperties,
-				externalKeys, externalAnchors, Allocator.Persistent);
+			throw new InvalidDataException(result.ToString(utf8));
 		}
 
 		/// <summary>

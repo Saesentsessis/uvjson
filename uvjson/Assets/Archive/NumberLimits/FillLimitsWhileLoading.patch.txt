@@ -1,0 +1,32 @@
+diff --git a/uvjson/Assets/root/Runtime/Schema/NativeJsonSchema.cs b/uvjson/Assets/root/Runtime/Schema/NativeJsonSchema.cs
+index bbdafbd..121718f 100644
+--- a/uvjson/Assets/root/Runtime/Schema/NativeJsonSchema.cs
++++ b/uvjson/Assets/root/Runtime/Schema/NativeJsonSchema.cs
+@@ -33,6 +33,8 @@ namespace Saesentsessis.Json.Schema
+ 			MarkAnyValues((RuntimeJsonSchemaNode*)_nodes.GetUnsafePtr(), _nodes.Length,
+ 				(RuntimeJsonSchemaProperty*)_properties.GetUnsafePtr(), _properties.Length);
+ 
++			FillWholeLimits((RuntimeJsonSchemaNode*)_nodes.GetUnsafePtr(), _nodes.Length);
++
+ 			_needs = JsonSchemaNeeds.Of((RuntimeJsonSchemaNode*)_nodes.GetUnsafeReadOnlyPtr(), _nodes.Length);
+ 			_keyByteCount = keys.Length;
+ 
+@@ -97,6 +99,18 @@ namespace Saesentsessis.Json.Schema
+ 			}
+ 		}
+ 
++		// Files from version 0.1.1 and before have a zero for a limit that isn't set
++		private static unsafe void FillWholeLimits(RuntimeJsonSchemaNode* nodes, int nodeCount)
++		{
++			for (var i = 0; i < nodeCount; i++)
++			{
++				ref readonly var node = ref nodes[i];
++
++				if (node.Type == JsonSchemaType.Number && node.IsLong)
++					nodes[i] = RuntimeJsonSchemaNode.CreateNumber(node.NumberOptions, node.MinLong, node.MaxLong).WithNullable(node.IsNullable);
++			}
++		}
++
+ 		public void Dispose()
+ 		{
+ 			if (_nodes.IsCreated)

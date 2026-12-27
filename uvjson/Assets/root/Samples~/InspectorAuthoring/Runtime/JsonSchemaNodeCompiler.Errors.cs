@@ -102,6 +102,15 @@ namespace Saesentsessis.Json.Schema.Authoring
 			var hasMin = (number.Options & JsonNumberOptions.MinBound) != 0;
 			var hasMax = (number.Options & JsonNumberOptions.MaxBound) != 0;
 
+			if (number.IsUnsigned)
+			{
+				var (lowest, highest) = (UnsignedMin(number), UnsignedMax(number));
+
+				return lowest > highest
+					? $"the minimum {lowest.ToString(CultureInfo.InvariantCulture)} is above the maximum {highest.ToString(CultureInfo.InvariantCulture)}."
+					: null;
+			}
+
 			if ((number.Options & JsonNumberOptions.WholeNumber) != 0)
 			{
 				return hasMin && hasMax && number.Min > number.Max
@@ -119,6 +128,17 @@ namespace Saesentsessis.Json.Schema.Authoring
 				return "the maximum isn't a finite number.";
 
 			return hasMin && hasMax && min > max ? $"the minimum {Text(min)} is above the maximum {Text(max)}." : null;
+		}
+
+		// A limit that is switched off excludes nothing
+		private static ulong UnsignedMin(JsonNumberSchema number)
+		{
+			return (number.Options & JsonNumberOptions.MinBound) != 0 ? unchecked((ulong)number.Min) : ulong.MinValue;
+		}
+
+		private static ulong UnsignedMax(JsonNumberSchema number)
+		{
+			return (number.Options & JsonNumberOptions.MaxBound) != 0 ? unchecked((ulong)number.Max) : ulong.MaxValue;
 		}
 
 		private static string FindLimitError(JsonStringSchema text)

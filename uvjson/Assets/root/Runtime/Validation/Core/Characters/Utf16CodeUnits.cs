@@ -219,6 +219,17 @@ namespace Saesentsessis.Json.Schema.Validation.Core.Characters
 			return Narrow(MemoryUtils.Load64((byte*)units)) | Narrow(MemoryUtils.Load64((byte*)(units + 4))) << 32;
 		}
 
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public v128 LoadNarrow16(byte* data, int index)
+		{
+			var units = (ushort*)data + index;
+
+			if (X86.Sse2.IsSse2Supported)
+				return X86.Sse2.packus_epi16(X86.Sse2.loadu_si128(units), X86.Sse2.loadu_si128(units + 8));
+
+			return default;
+		}
+
 		// 4 units into the low 4 bytes, one with a high byte set to 0x80 or more
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		private static ulong Narrow(ulong units)

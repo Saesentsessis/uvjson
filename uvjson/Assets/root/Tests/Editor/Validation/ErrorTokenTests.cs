@@ -294,6 +294,13 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 			"Error while parsing number: Whole number must be less than or equal to 64. (2:16): 128")]
 		[TestCase("[ #number ]", "[5.0]", "Error while parsing number: Expected a whole number, without a fraction or an exponent. (1:2): 5.0")]
 		[TestCase("[ #number ]", "[9223372036854775808]", "Error while parsing number: Whole number doesn't fit in 64 bits. (1:2): 9223372036854775808")]
+		[TestCase("[ #number(min: 0, max: 18446744073709551615) ]", "[18446744073709551616]", "Error while parsing number: Whole number doesn't fit in 64 bits. (1:2): 18446744073709551616")]
+		[TestCase("[ #number(min: 0, max: 18446744073709551614) ]", "[18446744073709551615]",
+			"Error while parsing number: Whole number must be less than or equal to 18446744073709551614. (1:2): 18446744073709551615")]
+		[TestCase("[ #number(min: 9223372036854775808, max: 18446744073709551615) ]", "[17]",
+			"Error while parsing number: Whole number must be greater than or equal to 9223372036854775808. (1:2): 17")]
+		[TestCase("[ #number(min: 0, max: 18446744073709551615) ]", "[-5]", "Error while parsing number: Whole number must be greater than or equal to 0. (1:2): -5")]
+		[TestCase("[ #number(min: 0, max: 18446744073709551615) ]", "[5.0]", "Error while parsing number: Expected a whole number, without a fraction or an exponent. (1:2): 5.0")]
 		// A float would round these limits
 		[TestCase("#decimal(max: 16777217)", "20000000", "Error while parsing number: Decimal number must be less than or equal to 16777217. (1:1): 20000000")]
 		[TestCase("#decimal(min: -9007199254740991)", "-1e16", "Error while parsing number: Decimal number must be greater than or equal to -9007199254740991. (1:1): -1e16")]
@@ -450,7 +457,8 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 					var result = ValidateUtf16("[ #number ]", json);
 					*(JsonOperationError*)&result = code;
 					((ulong*)&result)[1] = code is JsonOperationError.StringLengthOutOfRange or JsonOperationError.MissingRequiredFields or
-						JsonOperationError.WholeNumberIsTooSmall or JsonOperationError.WholeNumberIsTooLarge ? 0x8000_0000_FFFF_FFFFul : 0xFFFFul;
+						JsonOperationError.WholeNumberIsTooSmall or JsonOperationError.WholeNumberIsTooLarge or
+						JsonOperationError.UnsignedNumberIsTooSmall or JsonOperationError.UnsignedNumberIsTooLarge ? 0x8000_0000_FFFF_FFFFul : 0xFFFFul;
 
 					var without = result.ToFixedString(json, false).Length;
 					var with = result.ToFixedString(json).Length;

@@ -14,16 +14,17 @@
 **UVJSON** tells you whether JSON is valid and whether it matches a schema, before you deserialize it. It is compiled with
 Burst, allocates no managed memory and runs from the main thread or from jobs.
 
-## The Problem & The Solution
+## Why validate before deserializing
 
-Games read JSON they don't control: remote configs, backend responses, mods, edited save files. Most deserializers don't
-complain when a field is missing. It keeps its default value, and the game goes on with a price of 0 or an empty list of maps,
-until something breaks far from the cause.
+Games read JSON that they don't control: remote configs, backend responses, mods, edited save files. Most deserializers don't
+complain when a field is missing from the JSON. The field keeps its default value, and the game goes on with a price of 0 or an
+empty list of maps, until something breaks far from the cause.
 
-You can check for that by hand after deserializing, field by field, or load the document into a tree first and pay for it with
-garbage on the heap, that would cost you CPU cycles at some random frame.
+You can check every field by hand after deserializing. Or you can load the document into a tree first and check the tree, but the
+tree is garbage on the heap, and collecting it later costs CPU time in some random frame.
 
-UVJSON checks the raw text instead. You describe the document once, in a `.uvjsonschema` file that looks like the JSON itself:
+UVJSON checks the raw text instead. You describe once what a valid document looks like, in a `.uvjsonschema` file that is written
+much like the JSON itself:
 
 ```
 {
@@ -35,8 +36,8 @@ UVJSON checks the raw text instead. You describe the document once, in a `.uvjso
 }
 ```
 
-A document that doesn't match is rejected with the reason and its place, before any of it reaches your game. With
-`"maxPlayers": 128` on its third line, you would get that:
+A document that doesn't match the schema is rejected before any of it reaches your game. The error says what is wrong and where.
+For example, if line 3 of the document is `"maxPlayers": 128`, you get this message:
 
 ```
 Error while parsing number: Whole number must be less than or equal to 64. (3:16): 128
@@ -44,38 +45,46 @@ Error while parsing number: Whole number must be less than or equal to 64. (3:16
 
 ## Core Features
 
-- **Strict JSON validation.** Follows RFC 8259, including UTF-8, surrogate pairs and escapes, and agrees with every
-  required verdict of [JSONTestSuite](https://github.com/nst/JSONTestSuite).
-- **Schema validation.** Types, required and optional keys, number and string length limits, nested objects and arrays,
-  and parts reused by name, also across files.
-- **Schemas from C# classes.** Mark a class that you read with `JsonUtility`, and its schema is made for you.
-- **Fast on desktop and mobile.** SIMD code for AVX2, SSE and ARM64 NEON, with a scalar fallback everywhere else.
-- **No garbage.** Works on bytes or chars you already have. Its only memory is a small native buffer that you can reuse.
-- **UTF-8 and UTF-16.** Validate the bytes of a download or a C# `string` without converting either.
-- **Many documents at once.** A batch goes to all worker threads, each document with its own schema.
-- **Useful errors.** A code, a position, and a readable message with line and column.
-- **Works in Burst jobs.** The same functions can be called from C# and from your own Burst code.
+- **Strict JSON validation.** UVJSON follows RFC 8259, including its rules for UTF-8, surrogate pairs and escapes. It passes every
+  test of [JSONTestSuite](https://github.com/nst/JSONTestSuite) that has a required result.
+- **Schema validation.** A schema can check the type of every value, required and optional keys, the range of numbers, the length of
+  strings, and nested objects and arrays. You can give a part of a schema a name and use it again, also in other schema files.
+- **Schemas from C# classes.** Mark a class that you fill with `JsonUtility`, and UVJSON makes the schema for it.
+- **Schemas at runtime.** The game can make a schema from text while it runs, for example from text that your server sends. It doesn't
+  need an asset or the Unity Editor for that.
+- **Fast on desktop and mobile.** The hot code uses SIMD instructions on AVX2, SSE and ARM64 NEON. Every other platform runs plain
+  scalar code with the same results.
+- **No garbage.** Validation reads the bytes or chars that you already have and allocates no managed memory. It only needs a small
+  native buffer, which you can reuse for the next document.
+- **UTF-8 and UTF-16.** You can validate the bytes of a download or a C# `string` directly, without converting one to the other.
+- **Many documents at once.** A batch is validated on all worker threads. Each document can have its own schema.
+- **Useful errors.** Every error has a code, a position, and a readable message with line and column.
+- **Works in Burst jobs.** You can call the same functions from normal C# and from your own Burst code.
 
-It doesn't deserialize: keep using the serializer you have, after the check.
+UVJSON doesn't deserialize. After the check, read the document with the serializer that you already use.
 
-Speed in GB/s, UTF-8, one thread:
+## Performance
 
-| Input | Desktop (i5-11400F) | Xiaomi 11T | Xiaomi 15C |
-|---|---|---|---|
-| Records, valid JSON only | 3.0 | 1.8 | 0.6 |
-| Records, against a schema | 1.8 | 1.2 | 0.4 |
-| 5 KB remote config, valid JSON only | 1.6 | 0.9 | 0.3 |
-| 5 KB remote config, against a schema | 0.8 | 0.5 | 0.2 |
+Speed in GB of UTF-8 text per second, on one thread:
 
-At these speeds the 5 KB config takes about 6 µs on the desktop, 9 µs on the 11T and 28 µs on the 15C against its schema. The
-phones were measured on their fastest core.
+| Document | Checked for | Desktop (i5-11400F) | Xiaomi 11T | Xiaomi 15C |
+|---|---|---|---|---|
+| Array of player records, 400 KB | valid JSON | 3.1 | 1.9 | 0.61 |
+| Array of player records, 400 KB | valid JSON and schema | 1.8 | 1.2 | 0.41 |
+| Remote config, 5 KB | valid JSON | 1.6 | 0.92 | 0.34 |
+| Remote config, 5 KB | valid JSON and schema | 0.82 | 0.54 | 0.18 |
+
+Checking the remote config against its schema takes about 6 µs on the desktop, 9 µs on the 11T and 26 µs on the 15C. The phones
+were measured on their fastest core.
 
 ## Quick Start
 
 1. [Install](#installation) the package.
-2. Create a text file `RemoteConfig.uvjsonschema` (or any name that you like, ending with .uvjsonschema) anywhere under `Assets`, with the schema shown above.
-   Unity imports it as a schema asset.
-3. Reference the asset from a script and validate before you deserialize:
+2. Create a text file anywhere under `Assets`, for example `RemoteConfig.uvjsonschema`. You can choose any name, but it has to end
+   with `.uvjsonschema`. Copy the schema from [the example above](#why-validate-before-deserializing) into it. Unity then imports
+   the file as a schema asset.
+3. Add the script below to a GameObject, assign the schema asset to its `Schema` field in the Inspector, and call `IsValid` before
+   you deserialize:
 
 ```csharp
 using Saesentsessis.Json.Schema.Authoring;
@@ -106,45 +115,231 @@ public class RemoteConfigCheck : MonoBehaviour
 }
 ```
 
-If you validate often, create the context once with `Allocator.Persistent`, keep it, and dispose it at the end. Don't create one per
-document with `Allocator.Temp` on the main thread: Unity only takes that memory back when the frame ends, whatever you dispose,
-and a context takes about 121 KB by default. Use **one** context **per thread**.
+The context is the native memory that validation works in. The script creates a new one on every call, which is fine for a check
+now and then.
+
+> [!TIP]
+> If you validate often, create one context with `Allocator.Persistent`, use it for every document, and dispose it when you no
+> longer need it. Avoid creating many contexts with `Allocator.Temp` on the main thread: Unity frees that memory only when the
+> frame ends, even if you dispose the context earlier. A context for the schema above takes about 1 KB, but one for a schema with
+> `#flexible`, `#any` or `#unique` can take about 121 KB.
+
+> [!IMPORTANT]
+> Only one thread can use a context at a time, so create **one** context **per thread**.
 
 ## Usage Guide
 
-This is an overview. The [manual](https://github.com/Saesentsessis/uvjson/blob/main/uvjson/Assets/root/Documentation~/index.md) describes the
-schema format, every public type, and every error code with an example.
+This guide is an overview. The [manual](https://github.com/Saesentsessis/uvjson/blob/main/uvjson/Assets/root/Documentation~/index.md)
+describes the schema format, every public type, and every error code with an example.
 
 ### Validating
 
-| To check | UTF-8 bytes | `string` or chars |
+| To check that a document | UTF-8 bytes | `string` or chars |
 |---|---|---|
-| that it is valid JSON | `JsonValidator.ValidateUtf8` | `JsonValidator.ValidateUtf16` |
-| that it also matches a schema | `JsonValidator.ValidateSchemaUtf8` | `JsonValidator.ValidateSchemaUtf16` |
+| is valid JSON | `JsonValidator.ValidateUtf8` | `JsonValidator.ValidateUtf16` |
+| is valid JSON and matches a schema | `JsonValidator.ValidateSchemaUtf8` | `JsonValidator.ValidateSchemaUtf16` |
 
-Without a schema, `new JsonValidationContext(JsonValidationContext.DefaultMaxDepth, allocator)` is enough. The depth limit
-rejects documents that nest deeper, the root being level 1.
+Every call needs a context. If you validate without a schema, create it with
+`new JsonValidationContext(JsonValidationContext.DefaultMaxDepth, allocator)`. The first argument limits how deep values can be
+nested: the root is level 1, and the default limit is 64. A document that goes deeper is rejected.
 
-`JsonOperationResult` has:
+> [!NOTE]
+> The examples pass `JsonValidationOptions.None`, which means the default rules.
+> [Other options](https://github.com/Saesentsessis/uvjson/blob/main/uvjson/Assets/root/Documentation~/JsonValidationOptions.md) accept an
+> empty document, reject duplicate keys when there is no schema, or change how the length of a string is counted.
 
-- `ErrorCode`: `JsonOperationError.None` if the document is valid. Only the first problem is reported.
-- `CharacterIndex`: where it is, in bytes for UTF-8 and in chars for UTF-16.
-- `TokenStart`, `TokenLength`, `GetToken(input)`: the whole faulty token, such as the number `128` or a string with its quotes. It's
-  empty when no token is to blame, for example when the document ends too early.
-- `ToString(input)`: the message with line, column and token, or `Success`. It takes the same input, to find them. Without
-  the input, `ToString()` gives the index instead. `ToFixedString(input)` is the same without a managed allocation, and
-  empty for a valid document.
-- `ToString(input, schema)`: the same, and it names a missing required key, which only the schema knows:
-  `Missing required key 'maxPlayers' and 2 more. (5:1)`. In code, use `GetMissingKey(schema)` and `MissingKeyCount`.
-- `IsResourceError`: the call was the problem and not the document, such as a context that was never created, or a document
-  nested deeper than the limit.
+Every call gives you a `JsonOperationResult`. Validation stops at the first problem, so the result describes only that one.
 
-Messages contain a piece of the document (up to 64 characters of the token). If your logs must not have private data in them, pass
-`showToken: false`; a single unexpected character is still shown.
+To find out what is wrong:
+
+- `ErrorCode` is the kind of problem, or `JsonOperationError.None` if the document is valid.
+- `CharacterIndex` is the position of the problem in the document, counted in bytes for UTF-8 and in chars for UTF-16.
+- `GetToken(input)` returns the whole token that is wrong, such as the number `128`, or a string with its quotes. `TokenStart` and
+  `TokenLength` give its position. The token is empty if none is to blame, for example when the document ends too early.
+- `GetMissingKey(schema)` returns the first required key that is missing, and `MissingKeyCount` says how many are missing.
+- `IsResourceError` is true if the call or its limits are the problem and not the content of the document. Examples are a context
+  that was never created, or a document that is nested deeper than the limit.
+
+To get a readable message:
+
+- `ToString(input)` returns the message with line, column and token, or `Success` for a valid document. `input` is the document that
+  you validated: the result itself doesn't store any text.
+- `ToString(input, schema)` also names a missing key: `Missing required key 'maxPlayers' and 2 more. (5:1)`.
+- `ToString()` is for when you no longer have the document. It gives the index instead of line and column.
+- `ToFixedString(…)` returns the same messages without a managed allocation. For a valid document it is empty.
+
+> [!WARNING]
+> A message contains up to 64 characters of the document. If your logs must not contain private data, pass `showToken: false`. A
+> single unexpected character is still shown.
+
+### Schema format
+
+A schema is written like the JSON that it describes, with a tag in place of each value. These are the most used forms:
+
+| In the schema | Accepts |
+|---|---|
+| `#bool` | `true` or `false` |
+| `#string` | a string that isn't empty |
+| `#string(empty: true)` | any string, including an empty one |
+| `#string(min: 3, max: 32)` | a string with a length from 3 to 32 |
+| `#number` | a whole number that fits in a `long` |
+| `#number(min: 0, max: 100)` | a whole number from 0 to 100 |
+| `#decimal` | any number that fits in a `double`, with or without a fraction |
+| `#decimal(min: -1.5)` | a number that is -1.5 or larger |
+| `#any` | any value, including `null` |
+| `#nullable #string` | what `#string` accepts, or `null` |
+| `[ #number ]` | an array of whole numbers, which can be empty |
+| `#unique [ #number ]` | an array of whole numbers in which no number appears twice |
+| `#unique(id) [ { "id": #number } ]` | an array of objects in which no two have the same `id` |
+| `{ "id": #number, "name": #string }` | an object with exactly these keys, in any order |
+| `{ "id": #number, #optional "name": #string }` | an object in which the key `name` can be missing |
+| `#flexible { "id": #number }` | an object with the key `id` and any other keys |
+| `#anchor(Point) { "x": #number }` | the object, and names this part of the schema `Point` |
+| `#ref(Point)` | what the part named `Point` accepts, in the same file or in another one |
+
+> [!NOTE]
+> For numbers that only fit in a `ulong`, set `min` to 0 or more and `max` above the largest `long`:
+> `#number(min: 0, max: 18446744073709551615)`.
+
+> [!IMPORTANT]
+> An object that has the same key twice never matches a schema. Without a schema it counts as valid JSON, unless you pass
+> `JsonValidationOptions.RejectDuplicateKeys`.
+
+**Using a schema from another file:** write `#ref(Name)` without an `#anchor(Name)` in the same file. Then select the file in the
+Project window and assign the other schema to that name under *Schema Dependencies* in the Inspector.
+
+The [full specification](https://github.com/Saesentsessis/uvjson/blob/main/uvjson/Assets/root/Documentation~/SchemaFormat.md) has every
+rule, with examples of documents that pass and documents that fail.
+
+### Schemas from text at runtime
+
+A schema doesn't have to be an asset. `NativeJsonSchema.TryCompile` makes one from text while the game runs, for example from limits that
+your server sends, or for the files of a mod:
+
+```csharp
+if (NativeJsonSchema.TryCompile(schemaText, Allocator.Persistent, out var schema, out var error) == false)
+	Debug.LogError(error.ToString(schemaText));
+```
+
+The text is UTF-8 or a `string`, in the same format as a `.uvjsonschema` file. Use `schema.AsView()` wherever the other examples use
+`schema.RuntimeSchema.AsView()`.
+
+> [!IMPORTANT]
+> The schema is yours: call `schema.Dispose()` when you no longer need it.
+
+### Schemas from C# classes
+
+If you read the JSON with `JsonUtility`, you don't have to write a schema. Mark your class with `[JsonSchema]`, and UVJSON makes the
+schema from its fields. Only the outermost class needs the attribute, so `ShopItem` below doesn't have it:
+
+```csharp
+using System;
+using System.Collections.Generic;
+using Saesentsessis.Json.Schema.Attributes;
+
+[Serializable, JsonSchema]
+public class ShopConfig
+{
+	public int version;
+	[JsonRange(0, 100)] public int discountPercent;
+	[JsonLength(min: 1)] public string currency;
+	[JsonOptional, JsonNullable] public string banner;
+	[JsonUnique("id")] public List<ShopItem> items;
+}
+
+[Serializable]
+public class ShopItem
+{
+	public string id;
+	public float price;
+}
+```
+
+Get the schema with `JsonSchemas.For<ShopConfig>()`, from the namespace `Saesentsessis.Json.Schema.Authoring`. Use it wherever the
+[Quick Start](#quick-start) uses `schema.RuntimeSchema.AsView()`. Call it on the main thread. You can pass the schema to any job, and
+you don't have to dispose it.
+
+If a document passes this check, `JsonUtility` reads every value that your class has a field for, without changing it. Only `float`
+and `double` values can be rounded.
+
+> [!WARNING]
+> Without the check, `JsonUtility` changes values that don't fit and reports nothing. In an `int` field, `2147483648` becomes
+> `-2147483648`, and `"x"` or `true` becomes `0`.
+
+These rules apply to every field, unless you change them with an attribute:
+
+| By default | To change it |
+|---|---|
+| The JSON must have a key for every field. | `[JsonOptional]`: the key can be missing. |
+| The value can't be `null`. | `[JsonNullable]`: the value can be `null`. |
+| A number must fit the type of its field. | `[JsonRange(0, 100)]`: only numbers from 0 to 100. Unity's `[Range]` and `[Min]` work too. |
+| A string can have any length, and can be empty. | `[JsonLength(min: 1, max: 20)]`: only strings with 1 to 20 characters. |
+| A list can contain the same value twice. | `[JsonUnique]`: every value only once. For a list of objects, `[JsonUnique("id")]` compares their `id`. |
+
+The JSON can also have keys that your class has no field for. An enum field accepts any number that fits the enum's underlying type,
+even one that the enum doesn't declare.
+
+To make a schema for a generic type, or for a type that you can't edit, put the attribute on the assembly:
+`[assembly: JsonSchema(typeof(Document<ShopConfig>))]`.
+
+> [!IMPORTANT]
+> If a class has a field that `JsonUtility` skips, such as a `Dictionary`, a `DateTime` or an `int?`, it gets no schema, only an
+> error that names the field. Mark the field `[NonSerialized]` if you want to leave it out.
+
+**When schemas are made**
+
+- **In the Editor**, UVJSON makes a schema when you first ask for it.
+- **In a build**, it makes the schemas of all marked types and puts them into the player. If a type has an error, the build stops. The
+  player only has these schemas and can't make new ones.
+
+**How to check your types without a build**
+
+- The window `Window > Saesentsessis > uvjson > Schemas from C#` lists all marked types with their schemas or errors. You can also
+  save a schema there as a `.uvjsonschema` file. That file is a copy and doesn't change when your class changes.
+- The menu command `Tools > Saesentsessis > uvjson > Rebuild Schemas` makes all schemas again and logs the errors to the Console.
+- In CI, call `JsonSchemasMenu.Rebuild()`. It does the same as the menu command, and returns `false` if a type has an error.
+
+> [!TIP]
+> Add `Assets/uvjson.Generated` to your `.gitignore`. The folder only exists during a build, but it can stay behind if a build fails
+> in batch mode.
+
+> [!CAUTION]
+> **Three cases to watch out for:**
+>
+> - **Fields inside `#if UNITY_EDITOR`:** schemas are made in the Editor, so they require a key for such a field, even though the
+>   class in the player doesn't have it. Mark the field `[JsonOptional]`, or `[NonSerialized]` to leave it out.
+> - **`Rect` and `LayerMask`:** their JSON must contain `"serializedVersion": "2"`. `JsonUtility` always writes this key, but JSON from
+>   other tools usually lacks it, and `JsonUtility` then reads a `Rect` as zeros.
+> - **Classes that contain a list of themselves:** `JsonUtility` reads only about 12 levels of nested objects and drops everything
+>   deeper. The schema doesn't check this, so such a document passes.
 
 ### In a job
 
-The functions can be called from Burst code. Keep the schema asset loaded until the job is done:
+To validate a document without blocking the main thread, schedule a job for it:
+
+```csharp
+var result = new NativeReference<JsonOperationResult>(Allocator.TempJob);
+var handle = JsonValidator.ScheduleSchemaUtf8(bytes, schema.RuntimeSchema.AsView(), result);
+
+// Do something else, then:
+handle.Complete();
+Debug.Log(result.Value.ToString(bytes));
+result.Dispose();
+```
+
+The document can be a `NativeArray<byte>` or a `byte[]`, and with `ScheduleSchemaUtf16` a `string`. You don't need a context, because
+the job makes its own.
+
+> [!TIP]
+> If the document only fills a part of a larger buffer, pass that part: `buffer.AsMemory(0, received)`. The same works for a `string`.
+
+> [!NOTE]
+> **What happens to the memory:** the document isn't copied. A `byte[]` or a `string` is pinned, so the garbage collector can't move
+> it while the job reads it. A second small job releases it after the validation, even if you never call `Complete`. A `NativeArray`
+> stays yours: dispose it only after the job is done. Don't change a `byte[]` or a `NativeArray` while the job is running,
+> and don't give a rented array back before it is done.
+
+You can also call the `JsonValidator` functions from your own Burst jobs. Give the schema to the job as a `JsonSchemaView`:
 
 ```csharp
 using Saesentsessis.Json.Schema;
@@ -174,9 +369,13 @@ public struct ValidateConfigJob : IJob
 }
 ```
 
+> [!IMPORTANT]
+> The schema view only points to the memory of the schema asset. Keep the asset loaded until the job is done. This applies to both
+> ways.
+
 ### Many documents at once
 
-`JsonBatch` validates a list of documents on all worker threads. Each can have its own schema, or none:
+`JsonBatch` validates a list of documents on all worker threads. Each document can have its own schema, or none:
 
 ```csharp
 using System.Collections.Generic;
@@ -206,104 +405,50 @@ public static class ConfigChecker
 }
 ```
 
-Strings and byte arrays aren't copied but pinned until you dispose the batch, so don't forget to. `Add` also takes a `NativeArray<byte>`, which
-you keep until the job is done. You don't need a context.
+> [!IMPORTANT]
+> Always dispose the batch. It doesn't copy strings and byte arrays but pins them, and they stay pinned in memory until you call
+> `Dispose` or `Clear`. A `NativeArray<byte>` that you add stays yours: dispose it only after the job is done.
 
-30 strings of 5 KB take 35-60% of the time on a Xiaomi 11T, and 55-60% on a Xiaomi 15C. It pays off from about 20 KB of JSON in all, but not for
-thousands of tiny strings, which take as long to collect as to validate. A single large document isn't split.
+You don't need a context, because every worker thread makes its own.
 
-### Schemas from C# classes
+**When is a batch faster?** Roughly from 20 KB of JSON in total:
 
-If you read the JSON with `JsonUtility`, you don't have to write the schema. Mark the class:
+| 30 strings of 5 KB each | One after another | In a batch |
+|---|---|---|
+| Xiaomi 11T | about 160 µs | about 60 µs |
+| Xiaomi 15C | about 440 µs | about 250 µs |
 
-```csharp
-using System;
-using System.Collections.Generic;
-using Saesentsessis.Json.Schema.Attributes;
+> [!TIP]
+> A batch hardly helps with many tiny strings, because pinning one can take as long as validating it. A single document is never split
+> between threads, so one large document doesn't get faster either. Measure with your own documents on your own devices first.
 
-[Serializable, JsonSchema]
-public class ShopConfig
-{
-	public int version;
-	[JsonRange(0, 100)] public int discountPercent;
-	[JsonLength(min: 1)] public string currency;
-	[JsonOptional, JsonNullable] public string banner;
-	[JsonUnique("id")] public List<ShopItem> items;
-}
+### Samples
 
-[Serializable]
-public class ShopItem
-{
-	public string id;
-	public float price;
-}
-```
+Import the samples from the *Samples* tab of this package in the Package Manager.
 
-`JsonSchemas.For<ShopConfig>()` returns the same kind of view as `RuntimeSchema.AsView()` in the [Quick Start](#quick-start). You don't
-dispose it. Call it on the main thread; the view can go to any job.
+**Validation Rules** combines a schema with other checks. You pick the rules for a document in the Inspector: a maximum length, a
+schema, or rules that you write yourself. There is one type of list for UTF-8 bytes and one for strings. Start with the
+`DocumentCheck` component, which shows how to use them.
 
-A document that passes is read by `JsonUtility` without losing or changing a value that the class has a field for, apart from the
-rounding of `float` and `double`. `JsonUtility` itself doesn't report such problems: `2147483648` becomes `-2147483648` in an `int`, and `"x"` or
-`true` become `0`.
+**Inspector Authoring** lets you build a schema in the Inspector instead of writing a `.uvjsonschema` file. Create one with
+*Assets > Create > Saesentsessis > uvjson > Schema Asset*. Parts of it can refer to other schemas, including `.uvjsonschema` files.
 
-- Every field has to be in the JSON, except with `[JsonOptional]`, and can't be `null`, except with `[JsonNullable]`. Unknown keys are allowed.
-- Numbers have the limits of their type. `[JsonRange]` narrows them, and so do Unity's `[Range]` and `[Min]`.
-- An enum is checked as a number of its underlying type. Values that it doesn't declare pass.
-- A field that `JsonUtility` would skip, such as a `Dictionary`, `DateTime` or `int?`, is an error that names the field. `[NonSerialized]`
-  leaves it out on purpose.
-- Mark a generic type, or one you can't edit, on the assembly: `[assembly: JsonSchema(typeof(Document<ShopConfig>))]`.
+> [!NOTE]
+> A schema asset keeps a compiled copy of the schemas that it refers to. If you change one of those, press **R** next to
+> *Runtime Schema* to compile the asset again. Turn on *auto refresh* to compile the asset right after every change to the asset
+> itself.
 
-`Window > Saesentsessis > uvjson > Schemas from C#` lists all marked types with their schemas, or with everything that keeps a type from
-having one. It can also save a schema as a `.uvjsonschema` file, a copy that doesn't follow the class.
-
-In the Editor, a schema is made when you first ask for it. A build makes those of all marked types and puts them into the player; an
-error in one of them stops the build. `Tools > Saesentsessis > uvjson > Rebuild Schemas` checks all types without a build, and
-`JsonSchemasMenu.Rebuild()` does the same in your CI. During a build there is a folder `Assets/uvjson.Generated`, which is deleted
-afterwards. After a build that failed in batch mode it stays until the next one, so leave it out of version control.
-
-Some things to know:
-
-- A field inside `#if UNITY_EDITOR` is part of the schema, although the player's class doesn't have it. Mark it `[NonSerialized]` or
-  `[JsonOptional]`.
-- In JSON, a `Rect` and a `LayerMask` need `"serializedVersion": "2"`, as `JsonUtility` writes it. Without it, `JsonUtility` reads a `Rect` as
-  zeros, so the schema requires it.
-- `JsonUtility` stops after about 12 nested objects, which matters for a class with a list of itself. The schema doesn't check that.
-
-### Schema format
-
-A schema is JSON with a tag in place of each value. The most used ones:
-
-| In the schema | Accepts |
-|---|---|
-| `#bool` | `true` or `false` |
-| `#string`, `#string(min: 3, max: 32)` | a string that isn't empty, with a length within the limits |
-| `#number`, `#number(min: 0, max: 100)` | a whole number that fits in a `long`, within the limits |
-| `#decimal`, `#decimal(min: -1.5)` | any number that fits in a `double`, within the limits |
-| `#any` | any value |
-| `#nullable #string` | the same as what follows it, or `null` |
-| `[ #number ]` | an array whose elements all match |
-| `#unique [ #number ]`, `#unique(id) [ { "id": #number } ]` | the same without duplicates, objects being compared by a key |
-| `{ "id": #number, #optional "name": #string }` | an object with these keys, in any order. `#optional` ones can be missing. |
-| `#flexible { "id": #number }` | the same, with other keys allowed |
-| `#anchor(Point) { "x": #number }`, `#ref(Point)` | a part with a name, and the same part again, also from another file |
-
-With a schema, a key that appears twice in an object is always an error.
-
-The [full specification](https://github.com/Saesentsessis/uvjson/blob/main/uvjson/Assets/root/Documentation~/SchemaFormat.md) has every rule, with
-documents that pass and documents that don't.
-
-### Sample: validation rules
-
-To combine a schema with other checks, import the **Validation Rules** sample from the package's *Samples* tab in the Package Manager. It has lists
-of rules that you pick in the Inspector, such as a maximum length and a schema, one list for UTF-8 and one for strings, and shows how to
-write rules of your own.
+Both samples have their own menu for picking a type. *Inspector Authoring* uses the menu of
+[`com.mackysoft.serializereference-extensions`](https://github.com/mackysoft/Unity-SerializeReferenceExtensions) instead if version
+**2.1.0** or newer is installed. You can install or remove that package at any time without changing your schemas.
 
 ### Optional: input prefetch
 
-Define `UNITY_BURST_EXPERIMENTAL_PREFETCH_INTRINSIC` in *Project Settings > Player > Scripting Define Symbols*
-to let validation prefetch its input 2 KB ahead. Burst keeps its prefetch intrinsic behind that define, so the
-package can't enable it on its own. On an i5-11400F (AVX2) it made structural validation of large inputs 2-5%
-faster and schema validation 0-3%; documents under 2 KB aren't affected.
+Validation can ask the CPU to load the next part of a document into its cache early. On an i5-11400F, this made large documents 2-5%
+faster without a schema and 0-3% faster with one. Documents under 2 KB don't change.
+
+To turn it on, add `UNITY_BURST_EXPERIMENTAL_PREFETCH_INTRINSIC` to *Project Settings > Player > Scripting Define Symbols*. The
+package can't do this for you, because Burst only offers this feature when your project defines the symbol.
 
 ## Requirements
 
@@ -312,22 +457,24 @@ faster and schema validation 0-3%; documents under 2 KB aren't affected.
 - [`com.unity.burst`](https://docs.unity3d.com/Packages/com.unity.burst@latest) **1.8.25** or newer
 - [`com.unity.mathematics`](https://docs.unity3d.com/Packages/com.unity.mathematics@latest) **1.2.6** or newer
 
+Unity installs the three packages together with this one.
+
 ## Installation
 
 ### Method 1: OpenUPM (Recommended)
 
-You can install this package via the [OpenUPM](https://openupm.com/) CLI:
+Install the package with the [OpenUPM](https://openupm.com/) CLI:
 
 ```bash
 openupm add com.saesentsessis.uvjson
 ```
 
-Or manually add the scoped registry to your `Packages/manifest.json`:
+Or add the registry and the package to your `Packages/manifest.json` by hand:
 
 ```json
 {
   "dependencies": {
-    "com.saesentsessis.uvjson": "0.1.1"
+    "com.saesentsessis.uvjson": "0.2.0"
   },
   "scopedRegistries": [
     {
@@ -341,38 +488,33 @@ Or manually add the scoped registry to your `Packages/manifest.json`:
 }
 ```
 
-The package needs nothing else. To build schemas in the Inspector instead of writing `.uvjsonschema` files, import the
-**Inspector Authoring** sample from the package's *Samples* tab in the Package Manager. A reference in such a schema can be another
-one or a `.uvjsonschema` file; after changing what it refers to, press **R** next to *Runtime Schema* to compile it again. With
-*auto refresh* on, the schema's own changes are compiled right away.
-
-The sample has its own menu for picking a node's type. If
-[`com.mackysoft.serializereference-extensions`](https://github.com/mackysoft/Unity-SerializeReferenceExtensions) **2.1.0** or newer is
-installed as a package, it uses that one instead. You can add or remove it at any time: your schemas stay as they are.
-
 ### Method 2: Unity package installer
 
-1. Download the latest `.unitypackage` from [GitHub Releases page](https://github.com/Saesentsessis/uvjson/releases).
-    - _Direct Link:_ [Unity-Validator-for-JSON-Installer.unitypackage](https://github.com/Saesentsessis/uvjson/releases/download/0.1.1/Unity-Validator-for-JSON-Installer.unitypackage)
+1. Download the latest `.unitypackage` from the [GitHub Releases page](https://github.com/Saesentsessis/uvjson/releases).
+    - _Direct Link:_ [Unity-Validator-for-JSON-Installer.unitypackage](https://github.com/Saesentsessis/uvjson/releases/download/0.2.0/Unity-Validator-for-JSON-Installer.unitypackage)
 2. Import the downloaded package into your Unity project.
-3. The installer will automatically configure OpenUPM in your `manifest.json` file and install the package dependencies.
+3. The installer adds the OpenUPM registry to your `manifest.json` and installs the package with its dependencies.
 
 ### Method 3: Install via Git URL
 
 In Unity, open *Window > Package Manager*, choose *+ > Add package from git URL...* and enter:
 
 ```
-https://github.com/Saesentsessis/uvjson.git?path=/uvjson/Assets/root#0.1.1
+https://github.com/Saesentsessis/uvjson.git?path=/uvjson/Assets/root#0.2.0
 ```
 
-The number after `#` is the release. The dependencies come from the Unity registry.
+The number after `#` is the version. Change it to install a different one.
 
-## ToDo List
+## Upcoming Changes
 
-- [ ] Schemas from C# classes: an analyzer that finds errors while you type, Newtonsoft and System.Text.Json.
-- [ ] Lists of allowed values, also for enums.
-- [ ] A schema compiler without recursion.
-- [ ] Multithreaded schema validation of a single large document (low priority).
+Rough sketches, not commitments: anything here may change shape or not ship at all.
+
+- [ ] **Errors while you type**: your code editor marks a field that a schema can't be made for, before you build.
+- [ ] **More serializers**: schemas from C# classes that you read with Newtonsoft Json.NET or System.Text.Json.
+- [ ] **Allowed values**: accept only certain strings or numbers, for example the values of an enum.
+- [ ] **Inspector schemas that stay up to date**: a schema asset updates by itself when a schema that it refers to changes.
+- [ ] **Several threads for one document**, so that very large documents are validated faster.
+- [ ] **More performance work**, on phones first.
 
 ## License
 

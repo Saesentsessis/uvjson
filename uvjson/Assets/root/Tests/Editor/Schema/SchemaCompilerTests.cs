@@ -311,6 +311,15 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 		[TestCase("#number(min: 1.5)", JsonOperationError.InvalidNumberDeclaration)]
 		[TestCase("#number(min: x)", JsonOperationError.InvalidNumberDeclaration)]
 		[TestCase("#number(min: 9223372036854775808)", JsonOperationError.InvalidNumberDeclaration)]
+		[TestCase("#number(max: 9223372036854775808)", JsonOperationError.InvalidNumberDeclaration)]
+		[TestCase("#number(min: -1, max: 9223372036854775808)", JsonOperationError.InvalidNumberDeclaration)]
+		[TestCase("#number(max: 9223372036854775808, min: -1)", JsonOperationError.InvalidNumberDeclaration)]
+		[TestCase("#number(min: 9223372036854775808, max: 5)", JsonOperationError.InvalidNumberDeclaration)]
+		[TestCase("#number(min: 9223372036854775809, max: 9223372036854775808)", JsonOperationError.InvalidNumberDeclaration)]
+		[TestCase("#number(min: 0, max: 18446744073709551616)", JsonOperationError.InvalidNumberDeclaration)]
+		[TestCase("#number(min: 0, max: 184467440737095516150)", JsonOperationError.InvalidNumberDeclaration)]
+		[TestCase("#number(min: -9223372036854775809, max: 5)", JsonOperationError.InvalidNumberDeclaration)]
+		[TestCase("#number(min: 0, max: 9223372036854775808", JsonOperationError.InvalidNumberDeclaration)]
 		[TestCase("#number(min: 1", JsonOperationError.InvalidNumberDeclaration)]
 		[TestCase("#decimal(min: 5, max: 4.5)", JsonOperationError.InvalidDecimalDeclaration)]
 		[TestCase("#decimal(min: 1, min: 2)", JsonOperationError.InvalidDecimalDeclaration)]
@@ -323,6 +332,9 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 		[TestCase("#number(min: 5, max: 5)", "5", "6")]
 		[TestCase("#number(max:-1,min:-3)", "-2", "0")]
 		[TestCase("#number(min: -9223372036854775808, max: 9223372036854775807)", "-9223372036854775808", "1.5")]
+		[TestCase("#number(min: 0, max: 18446744073709551615)", "18446744073709551615", "-1")]
+		[TestCase("#number( max:9223372036854775808,min:3 )", "9223372036854775808", "9223372036854775809")]
+		[TestCase("#number(min: 18446744073709551615, max: 18446744073709551615)", "18446744073709551615", "18446744073709551614")]
 		[TestCase("#decimal(min: 0.5, max: 0.5)", "0.5", "0.6")]
 		public void NumberLimits_AreCompiled(string schemaText, string valid, string invalid)
 		{
@@ -330,6 +342,25 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 
 			Assert.AreEqual(JsonOperationError.None, Validate(in schema, valid));
 			Assert.AreNotEqual(JsonOperationError.None, Validate(in schema, invalid));
+		}
+
+		// One number with a limit beyond a long says nothing about the next one
+		[Test]
+		public void UnsignedLimits_StayWithTheirNumber()
+		{
+			using var schema = TestUtils.CompileSchema(
+				"{ \"a\": #number(min: 0, max: 18446744073709551615), \"b\": #number(min: 0, max: 5), \"c\": #number(max: -1), \"d\": #number }");
+			var numbers = schema.Nodes.ToArray().Where(node => node.Type == JsonSchemaType.Number).ToArray();
+
+			CollectionAssert.AreEquivalent(new[] { true, false, false, false }, numbers.Select(node => node.IsUnsigned));
+			Assert.IsTrue(numbers.All(node => node.IsWholeNumber));
+
+			var unsigned = numbers.Single(node => node.IsUnsigned);
+			Assert.AreEqual(ulong.MinValue, unsigned.MinULong);
+			Assert.AreEqual(ulong.MaxValue, unsigned.MaxULong);
+			Assert.AreEqual(JsonNumberOptions.WholeNumber | JsonNumberOptions.InRange, unsigned.NumberOptions);
+			Assert.AreEqual(JsonOperationError.None, Validate(schema, "{\"a\":18446744073709551615,\"b\":5,\"c\":-9,\"d\":-9}"));
+			Assert.AreEqual(JsonOperationError.WholeNumberIsTooLarge, Validate(schema, "{\"a\":1,\"b\":6,\"c\":-9,\"d\":-9}"));
 		}
 
 		#endregion
@@ -478,6 +509,7 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 
 		// What the Inspector shows is the schema's source again, with other names and spacing
 		[TestCase("[ #number(min: -5, max: 7) ]")]
+		[TestCase("[ #number(min: 9223372036854775808, max: 18446744073709551615) ]")]
 		[TestCase("{ \"a\": #string(empty: true, max: 4), \"c\": #string(min: 2), #optional \"b \\\" \\n\": #decimal(min: 0.5) }")]
 		[TestCase("#flexible { \"a\": #anchor(A) { \"x\": #bool }, \"b\": [ #ref(A) ], \"c\": #ref(A) }")]
 		[TestCase("#anchor(Tree) { \"value\": #bool, #optional \"left\": #ref(Tree), #optional \"right\": #ref(Tree) }")]

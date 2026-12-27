@@ -41,6 +41,29 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 			yield return Case("[ #number(min: -5, max: 5) ]", "[ -5, 0, 5, 3, -1, 4, 2, -2, 1, -3, -4, 5 ]", true);
 			yield return Case("[ #number(min: -5, max: 5) ]", "[ -5, 0, 5, 3, -1, 4, 2, -2, 1, -3, -4, 6 ]", false);
 
+			// Unsigned numbers
+			yield return Case("#number(min: 0, max: 18446744073709551615)", "18446744073709551615", true);
+			yield return Case("#number(min: 0, max: 18446744073709551615)", "18446744073709551616", false);
+			yield return Case("#number(min: 0, max: 18446744073709551615)", "99999999999999999999", false);
+			yield return Case("#number(min: 0, max: 18446744073709551615)", "184467440737095516150", false);
+			yield return Case("#number(min: 0, max: 18446744073709551615)", "0", true);
+			yield return Case("#number(min: 0, max: 18446744073709551615)", "-0", true);
+			yield return Case("#number(min: 0, max: 18446744073709551615)", "00", false);
+			yield return Case("#number(min: 0, max: 18446744073709551615)", "-1", false);
+			yield return Case("#number(min: 0, max: 18446744073709551615)", "-", false);
+			yield return Case("#number(min: 0, max: 18446744073709551615)", "-x", false);
+			yield return Case("#number(min: 0, max: 18446744073709551615)", "1.5", false);
+			yield return Case("#number(min: 0, max: 18446744073709551615)", "1e3", false);
+			yield return Case("#number(min: 0, max: 18446744073709551615)", "null", false);
+			yield return Case("#nullable #number(min: 0, max: 18446744073709551615)", "null", true);
+			yield return Case("#number(min: 9223372036854775808, max: 9223372036854775809)", "9223372036854775808", true);
+			yield return Case("#number(min: 9223372036854775808, max: 9223372036854775809)", "9223372036854775807", false);
+			yield return Case("#number(min: 9223372036854775808, max: 9223372036854775809)", "9223372036854775810", false);
+			yield return Case("#number(min: 5, max: 9223372036854775808)", "-0", false);
+			yield return Case("[ #number(min: 7, max: 18446744073709551615) ]", "[ 7, 1234567890123456789, 12345678901234567890, 18446744073709551615 ]", true);
+			yield return Case("[ #number(min: 7, max: 18446744073709551615) ]", "[ 7, 1234567890123456789, 12345678901234567890, 6 ]", false);
+			yield return Case("{ \"a\": #number(min: 0, max: 18446744073709551615), \"b\": #bool }", "{ \"a\": 18446744073709551615 , \"b\": true }", true);
+
 			// Decimal numbers
 			yield return Case("#decimal", "-1.25e+3", true);
 			yield return Case("#decimal(min: -1.5, max: 2.5)", "2.5", true);

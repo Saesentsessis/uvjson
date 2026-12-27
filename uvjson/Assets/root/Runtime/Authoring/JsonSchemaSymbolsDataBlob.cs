@@ -14,7 +14,7 @@ namespace Saesentsessis.Json.Schema.Authoring
 	/// </summary>
 	/// <remarks>
 	/// Layout: how many names and named nodes there are (4 bytes each), the ranges of the names (8 each), the nodes' indices and
-	/// the hashes of their names (8 each), and the UTF-8 text, where names can share parts.
+	/// which of the names they have (8 each), and the UTF-8 text, where names can share parts.
 	/// </remarks>
 	public sealed class JsonSchemaSymbolsDataBlob : ScriptableObject, ISerializationCallbackReceiver
 	{
@@ -85,20 +85,21 @@ namespace Saesentsessis.Json.Schema.Authoring
 			_safetyHandle = AtomicSafetyHandle.Create();
 			NativeArrayUnsafeUtility.SetAtomicSafetyHandle(ref utf8String, _safetyHandle);
 #endif
-			var rangePtr = (RangeInt*)bytePtr;
-			for (var nameIndex = nameCount - 1; nameIndex >= 0; nameIndex--)
+			var ranges = (RangeInt*)bytePtr;
+
+			// Of two names with the same hash, only the first one can be found by it
+			for (var i = 0; i < nameCount; i++)
 			{
-				ref readonly var range = ref *rangePtr++;
-				var span = new ReadOnlySpan<byte>(stringPtr + range.start, range.length);
-				nameHashToRangeMap.Add(StringUtils.CalculateFNV1aHash(span), range);
+				var span = new ReadOnlySpan<byte>(stringPtr + ranges[i].start, ranges[i].length);
+				nameHashToRangeMap.TryAdd(StringUtils.CalculateFNV1aHash(span), ranges[i]);
 			}
 
 			var nodeToRangeMap = new NativeHashMap<int, RangeInt>(nodeNameCount, allocator);
 
 			for (var i = 0; i < nodeNameCount; i++)
 			{
-				if (nameHashToRangeMap.TryGetValue(nodeNames[i].y, out var range))
-					nodeToRangeMap.Add(nodeNames[i].x, range);
+				if ((uint)nodeNames[i].y < (uint)nameCount)
+					nodeToRangeMap.TryAdd(nodeNames[i].x, ranges[nodeNames[i].y]);
 			}
 
 			_symbols = new NativeJsonSchemaSymbols(nameHashToRangeMap, nodeToRangeMap, utf8String.AsReadOnly());

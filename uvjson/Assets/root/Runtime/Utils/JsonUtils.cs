@@ -775,7 +775,18 @@ namespace Saesentsessis.Json.Schema.Utils
 			if (node.IsWholeNumber)
 			{
 				writer.Append("<color=yellow>#number</color>");
-				
+
+				if (node.IsUnsigned)
+				{
+					writer.Append(InfoColor);
+					writer.AppendRaw("(min: ");
+					writer.AppendRaw(node.MinULong);
+					writer.AppendRaw(", max: ");
+					writer.AppendRaw(node.MaxULong);
+					writer.AppendRaw(")</color>");
+					return;
+				}
+
 				if ((node.NumberOptions & JsonNumberOptions.InRange) == JsonNumberOptions.InRange)
 				{
 					writer.Append(InfoColor);

@@ -53,7 +53,9 @@ public static class NeonCheckBuild
 		"#optional \"e\": #nullable #ref(E), \"f\": #anchor(E) { \"g\": #nullable #decimal } } ]",
 		"[ #any ]",
 		"#unique [ #nullable #number ]",
-		"#unique(id) [ #nullable { \"id\": #nullable #string, #optional \"n\": #any } ]"
+		"#unique(id) [ #nullable { \"id\": #nullable #string, #optional \"n\": #any } ]",
+		"[ #number(min: 3, max: 18446744073709551000) ]",
+		"#unique [ #number(min: 0, max: 18446744073709551615) ]"
 	};
 
 	public static void Generate()
@@ -114,6 +116,7 @@ public static class NeonCheckBuild
 
 		AddLimits(cases, compiled, random);
 		AddNumbers(cases, compiled, random);
+		AddUnsigned(cases, compiled, random);
 		AddBrokenText(cases, compiled, random);
 		AddDecimals(cases, compiled, random);
 		AddKeys(cases, compiled, random);
@@ -200,6 +203,41 @@ public static class NeonCheckBuild
 
 			Add(cases, NeonCheck.Kind.StructuralUtf8, 0, Encoding.UTF8.GetBytes(json), compiled);
 			Add(cases, NeonCheck.Kind.StructuralUtf16, 0, Encoding.Unicode.GetBytes(json), compiled);
+			Add(cases, NeonCheck.Kind.SchemaUtf8, schema, Encoding.UTF8.GetBytes(json), compiled);
+			Add(cases, NeonCheck.Kind.SchemaUtf16, schema, Encoding.Unicode.GetBytes(json), compiled);
+		}
+	}
+
+	// Mostly 17 to 20 digits, around the limits of the last two schemas
+	private static void AddUnsigned(List<NeonCheck.Case> cases,
+		List<Saesentsessis.Json.Schema.NativeJsonSchema> compiled, System.Random random)
+	{
+		string[] edges =
+		{
+			"18446744073709551615", "18446744073709551616", "18446744073709551000", "18446744073709551001", "9223372036854775807", "9223372036854775808",
+			"20000000000000000000", "99999999999999999999", "184467440737095516150", "0", "-0", "3", "2", "-3", "01", "1.5", "1e3", "-", "00000000000000000003"
+		};
+
+		for (var i = 0; i < 3000; i++)
+		{
+			var builder = new StringBuilder("[");
+
+			for (var count = random.Next(1, 30); count > 0; count--)
+			{
+				if (random.Next(40) == 0)
+					builder.Append(edges[random.Next(edges.Length)]);
+				else
+					builder.Append(((ulong)random.Next(1 << 30) << 34 | (ulong)random.Next(1 << 30) << 4 | 3) >> random.Next(random.Next(3) == 0 ? 62 : 12));
+
+				builder.Append(count > 1 ? "," : "]");
+			}
+
+			if (random.Next(4) == 0)
+				builder[random.Next(builder.Length)] = "0123456789-+.e/:"[random.Next(16)];
+
+			var json = builder.ToString();
+			var schema = Schemas.Length - 1 - random.Next(2);
+
 			Add(cases, NeonCheck.Kind.SchemaUtf8, schema, Encoding.UTF8.GetBytes(json), compiled);
 			Add(cases, NeonCheck.Kind.SchemaUtf16, schema, Encoding.Unicode.GetBytes(json), compiled);
 		}
@@ -657,6 +695,14 @@ public static class NeonCheckBuild
 			case 5:
 				var min = random.Next(3) == 0 ? -(long)random.Next() * random.Next(1, 1000000) : random.Next(-100, 100);
 				builder.Append("#number");
+
+				if (random.Next(8) == 0)
+				{
+					string[] unsigned = { "(min: 0, max: 18446744073709551615)", "(max:9223372036854775808,min:7)", "(min: 9223372036854775808, max: 9223372036854775900)",
+						"(max: 18446744073709551615)", "(min: 0, max: 18446744073709551616)" };
+					builder.Append(unsigned[random.Next(random.Next(20) == 0 ? 5 : 3)]);
+					break;
+				}
 
 				if (random.Next(2) == 0)
 					builder.Append(random.Next(3) == 0 ? $"(min: {min})" : $"(min: {min}, max: {min + random.Next(100000)})");

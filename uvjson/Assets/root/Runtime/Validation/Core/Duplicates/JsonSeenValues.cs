@@ -339,8 +339,9 @@ namespace Saesentsessis.Json.Schema.Validation.Core.Duplicates
 
 			if (isWhole)
 			{
-				var magnitude = units.ParseDigits(data, index, units.GetNumberLength(data, index, length - index, isNegative));
-				return (ulong)(isNegative ? -magnitude : magnitude);
+				// One above the long range has no sign, or is -0
+				JsonUnsignedNumbers<TUnits>.TryRead(data, length, index, out _, out var magnitude);
+				return isNegative ? 0ul - magnitude : magnitude;
 			}
 
 			JsonDecimalParts parts;

@@ -75,6 +75,11 @@ namespace Saesentsessis.Json.Schema.Bench
 
 		private static NativeJsonSchema Compile(byte[] bytes)
 		{
+#if TRY_COMPILE // versions since 0.2.0, set by prepare_variants.py
+			NativeJsonSchema.TryCompile(bytes, Allocator.Persistent, out var schema, out _);
+
+			return schema;
+#else
 			using var buffer = new NativeArray<byte>(bytes.Length + 8, Allocator.TempJob);
 			NativeArray<byte>.Copy(bytes, buffer, bytes.Length);
 
@@ -84,6 +89,7 @@ namespace Saesentsessis.Json.Schema.Bench
 			using var anchors = new NativeHashMap<int, int>(0, Allocator.TempJob);
 
 			return new NativeJsonSchema(buffer.GetSubArray(0, bytes.Length), nodes, properties, keys, anchors, Allocator.Persistent);
+#endif
 		}
 	}
 }

@@ -1,0 +1,43 @@
+diff --git a/uvjson/Assets/root/Runtime/Validation/Core/Validators/JsonSchemaLeaves.cs b/uvjson/Assets/root/Runtime/Validation/Core/Validators/JsonSchemaLeaves.cs
+index 3c9b3cd..57d7dc7 100644
+--- a/uvjson/Assets/root/Runtime/Validation/Core/Validators/JsonSchemaLeaves.cs
++++ b/uvjson/Assets/root/Runtime/Validation/Core/Validators/JsonSchemaLeaves.cs
+@@ -78,13 +78,9 @@ namespace Saesentsessis.Json.Schema.Validation.Core.Validators
+ 				}
+ 			}
+ 
+-			// Only a number that isn't a long is tested again
++			// Unsigned numbers go there too: a test for them here would cost every other number something
+ 			if (node->IsLong == false)
+-			{
+-				return Hint.Unlikely(node->IsUnsigned)
+-					? ParseUnsigned(data, length, index, next, node, negative, result)
+-					: ParseDecimal(data, length, index, next, node, negative, result);
+-			}
++				return ParseDecimalOrUnsigned(data, length, index, next, node, negative, result);
+ 
+ 			// GetNumberLength expects a digit at the pointer
+ 			if (negative && JsonScanner<TUnits>.IsDigit(default(TUnits).Load(data, index)) == false)
+@@ -147,8 +143,21 @@ namespace Saesentsessis.Json.Schema.Validation.Core.Validators
+ 			return true;
+ 		}
+ 
++		/// <summary>
++		/// A number at <paramref name="index"/> that isn't <see cref="RuntimeJsonSchemaNode.IsLong"/>, sign already consumed: a decimal,
++		/// or unsigned.
++		/// </summary>
++		/// <remarks>All of these have the same parameters, so that each ends in a jump to the next one, without a stack frame.</remarks>
++		[MethodImpl(MethodImplOptions.NoInlining)]
++		private static int ParseDecimalOrUnsigned(byte* data, int length, int index, int next, RuntimeJsonSchemaNode* node,
++			bool negative, JsonOperationResult* result)
++		{
++			return Hint.Unlikely(node->IsUnsigned)
++				? ParseUnsigned(data, length, index, next, node, negative, result)
++				: ParseDecimal(data, length, index, next, node, negative, result);
++		}
++
+ 		/// <summary>A whole number against a node with limits that a <c>long</c> can't hold.</summary>
+-		/// <remarks>The next one has the same parameters, so that it is reached by a jump, without a stack frame here.</remarks>
+ 		[MethodImpl(MethodImplOptions.NoInlining)]
+ 		private static int ParseUnsigned(byte* data, int length, int index, int next, RuntimeJsonSchemaNode* node,
+ 			bool negative, JsonOperationResult* result)

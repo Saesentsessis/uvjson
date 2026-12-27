@@ -74,7 +74,7 @@ namespace Saesentsessis.Editor.Json.Schema.CSharp
 			{
 				if (TryGetWholeLimits(range, out min, out max) == false)
 				{
-					AddError(path, $"the limits of a whole number have to be whole, and fit in a long: {Describe(range)}.");
+					AddError(path, $"the limits of a whole number have to be whole, and fit in a long or ulong: {Describe(range)}.");
 					return null;
 				}
 
@@ -93,8 +93,8 @@ namespace Saesentsessis.Editor.Json.Schema.CSharp
 					return null;
 				}
 
-				min = ToLong(Math.Ceiling(unityMin), typeMin, typeMax);
-				max = ToLong(Math.Floor(unityMax), typeMin, typeMax);
+				min = ToWhole(Math.Ceiling(unityMin), typeMin, typeMax);
+				max = ToWhole(Math.Floor(unityMax), typeMin, typeMax);
 			}
 
 			if (min > max)
@@ -103,24 +103,25 @@ namespace Saesentsessis.Editor.Json.Schema.CSharp
 				return null;
 			}
 
-			// The limits of a long are those of #number
+			// The limits of a long are those of #number, and a higher one has to be there
 			return new JsonValueNode(JsonSchemaTextWriter.TagWithLimits("#number",
 				min == long.MinValue ? null : min.ToString(CultureInfo.InvariantCulture),
 				max == long.MaxValue ? null : max.ToString(CultureInfo.InvariantCulture)));
 
 			// Infinity stands for a limit that isn't there
-			static bool IsWithin(double limit, long typeMin, long typeMax)
+			static bool IsWithin(double limit, decimal typeMin, decimal typeMax)
 			{
 				return double.IsInfinity(limit) || (limit >= (float)typeMin && limit <= (float)typeMax);
 			}
 
-			static long ToLong(double limit, long typeMin, long typeMax)
+			static decimal ToWhole(double limit, decimal typeMin, decimal typeMax)
 			{
-				return limit <= typeMin ? typeMin : limit >= typeMax ? typeMax : (long)limit;
+				return limit <= (double)typeMin ? typeMin : limit >= (double)typeMax ? typeMax : ExactDecimal(limit);
 			}
 		}
 
-		private static (long Min, long Max) WholeLimitsOf(Type type)
+		// Every long and every ulong is a decimal
+		private static (decimal Min, decimal Max) WholeLimitsOf(Type type)
 		{
 			return Type.GetTypeCode(type) switch
 			{
@@ -132,30 +133,30 @@ namespace Saesentsessis.Editor.Json.Schema.CSharp
 				TypeCode.Int32 => (int.MinValue, int.MaxValue),
 				TypeCode.UInt32 => (uint.MinValue, uint.MaxValue),
 				TypeCode.Int64 => (long.MinValue, long.MaxValue),
-				// The upper half of a ulong doesn't fit in a #number
-				TypeCode.UInt64 => (0, long.MaxValue),
+				TypeCode.UInt64 => (ulong.MinValue, ulong.MaxValue),
 				_ => throw new ArgumentOutOfRangeException(nameof(type))
 			};
 		}
 
-		private static bool TryGetWholeLimits(JsonRangeAttribute range, out long min, out long max)
+		private static bool TryGetWholeLimits(JsonRangeAttribute range, out decimal min, out decimal max)
 		{
 			(min, max) = (range.WholeMin, range.WholeMax);
 
 			if (range.IsWhole)
 				return true;
 
-			// 2^63 is the first double that is too large
-			const double limit = 9223372036854775808.0;
-
 			if (IsWhole(range.Min) == false || IsWhole(range.Max) == false)
 				return false;
 
-			(min, max) = ((long)range.Min, (long)range.Max);
+			(min, max) = (ExactDecimal(range.Min), ExactDecimal(range.Max));
 			return true;
 
-			static bool IsWhole(double value) => value >= -limit && value < limit && Math.Floor(value) == value;
+			// 2^64 is the first double that is too large
+			static bool IsWhole(double value) => value >= long.MinValue && value < 18446744073709551616.0 && Math.Floor(value) == value;
 		}
+
+		// Of a whole number that a long or a ulong can hold: the conversion to decimal keeps only 15 digits
+		private static decimal ExactDecimal(double value) => value < 0 ? (long)value : (ulong)value;
 
 		#endregion
 

@@ -1,0 +1,41 @@
+diff --git a/uvjson/Assets/root/Runtime/Schema/RuntimeJsonSchemaNode.cs b/uvjson/Assets/root/Runtime/Schema/RuntimeJsonSchemaNode.cs
+index 9d29998..7fc2f62 100644
+--- a/uvjson/Assets/root/Runtime/Schema/RuntimeJsonSchemaNode.cs
++++ b/uvjson/Assets/root/Runtime/Schema/RuntimeJsonSchemaNode.cs
+@@ -74,6 +74,9 @@ namespace Saesentsessis.Json.Schema
+ 		/// <summary>A whole number that isn't <see cref="IsUnsigned"/>.</summary>
+ 		internal bool IsLong => (_numberOptions & (byte)JsonNumberOptions.WholeNumber) != 0;
+ 
++		/// <summary><see cref="IsLong"/> and no <see cref="HasAnyBound"/>, in one comparison.</summary>
++		internal bool IsAnyLong => (_numberOptions & (byte)(JsonNumberOptions.WholeNumber | JsonNumberOptions.InRange)) == (byte)JsonNumberOptions.WholeNumber;
++
+ 		public bool HasMinBound => (_numberOptions & (byte)JsonNumberOptions.MinBound) != 0;
+ 		public bool HasMaxBound => (_numberOptions & (byte)JsonNumberOptions.MaxBound) != 0;
+ 		public bool HasAnyBound => (_numberOptions & (byte)JsonNumberOptions.InRange) != 0;
+diff --git a/uvjson/Assets/root/Runtime/Validation/Core/Validators/JsonSchemaLeaves.cs b/uvjson/Assets/root/Runtime/Validation/Core/Validators/JsonSchemaLeaves.cs
+index df59e5a..b115b8c 100644
+--- a/uvjson/Assets/root/Runtime/Validation/Core/Validators/JsonSchemaLeaves.cs
++++ b/uvjson/Assets/root/Runtime/Validation/Core/Validators/JsonSchemaLeaves.cs
+@@ -78,17 +78,17 @@ namespace Saesentsessis.Json.Schema.Validation.Core.Validators
+ 				}
+ 			}
+ 
+-			// Only a number that isn't a long is tested again
+-			if (node->IsLong == false)
++			// Without a value to compare the digits are only counted, right here
++			if (node->IsAnyLong == false)
+ 			{
++				if (node->IsLong)
++					return ParseLong(data, length, index, next, node, negative, result);
++
+ 				return Hint.Unlikely(node->IsUnsigned)
+ 					? ParseUnsigned(data, length, index, next, node, negative, result)
+ 					: ParseDecimal(data, length, index, next, node, negative, result);
+ 			}
+ 
+-			if (node->HasAnyBound)
+-				return ParseLong(data, length, index, next, node, negative, result);
+-
+ 			// GetNumberLength expects a digit at the pointer
+ 			if (negative && JsonScanner<TUnits>.IsDigit(default(TUnits).Load(data, index)) == false)
+ 			{

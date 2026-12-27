@@ -192,7 +192,7 @@ namespace Saesentsessis.Json.Schema.Validation.Core.Validators
 				if (Hint.Unlikely(node->Type != JsonSchemaType.Number))
 					goto Mismatch;
 
-				if (JsonScanner<TUnits>.UsesNextStructural && node->IsWholeNumber == false)
+				if (JsonScanner<TUnits>.UsesNextStructural && node->IsLong == false)
 				{
 					end = position;
 					position = Position(source.Next());

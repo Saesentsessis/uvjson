@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using NUnit.Framework;
@@ -99,6 +100,74 @@ namespace Saesentsessis.Tests.Editor.Json.Schema.Authoring
 				AssertVerdict(asset, json, JsonOperationError.None);
 		}
 
+		[TestCase((JsonNumberOptions)0, 0ul, 0ul, "18446744073709551615", "-1")]
+		[TestCase(JsonNumberOptions.MaxBound, 0ul, 9223372036854775808ul, "9223372036854775808", "9223372036854775809")]
+		[TestCase(JsonNumberOptions.InRange, 9223372036854775808ul, ulong.MaxValue, "9223372036854775808", "9223372036854775807")]
+		// Limits that a long can hold as well
+		[TestCase(JsonNumberOptions.InRange, 3ul, 5ul, "5", "2")]
+		public void UnsignedLimits_AreCompiled(JsonNumberOptions options, ulong min, ulong max, string valid, string invalid)
+		{
+			var asset = CreateAsset(root => SetUnsigned(root, Whole | options, min, max));
+
+			AssertRootError(asset, null);
+			AssertVerdict(asset, valid, JsonOperationError.None);
+			Assert.AreNotEqual(JsonOperationError.None, Validate(asset, invalid));
+		}
+
+		[Test]
+		public void UnsignedLimits_AreChecked()
+		{
+			AssertRootError(CreateAsset(root => SetUnsigned(root, Whole | JsonNumberOptions.InRange, ulong.MaxValue, 5)),
+				"the minimum 18446744073709551615 is above the maximum 5.");
+		}
+
+		// The field isn't shown for decimals
+		[Test]
+		public void Unsigned_MeansNothingForADecimal()
+		{
+			var asset = CreateAsset(root => SetUnsigned(root, 0, 0, 0));
+
+			AssertVerdict(asset, "-1.5", JsonOperationError.None);
+		}
+
+		[Test]
+		public void TickingUnsignedLimits_ExcludesNothing()
+		{
+			var asset = CreateAsset(root =>
+			{
+				SetUnsigned(root, Whole, 0, 0);
+				Tick(root, "JsonNumberSchemaDrawer", (int)(Whole | JsonNumberOptions.MinBound));
+				Tick(root, "JsonNumberSchemaDrawer", (int)(Whole | JsonNumberOptions.InRange));
+			});
+
+			foreach (var json in new[] { "0", "5", "18446744073709551615" })
+				AssertVerdict(asset, json, JsonOperationError.None);
+		}
+
+		// Ticking "Unsigned" keeps the limits that still mean something, and the others exclude as little as they did
+		[TestCase(long.MinValue, long.MaxValue, true, 0ul, ulong.MaxValue)]
+		[TestCase(-5, 7, true, 0ul, 7ul)]
+		[TestCase(3, 9, true, 3ul, 9ul)]
+		[TestCase(3, 9, false, 3ul, 9ul)]
+		[TestCase(0, -1, false, 0ul, (ulong)long.MaxValue)]
+		public void TickingUnsigned_KeepsTheLimits(long min, long max, bool isUnsigned, ulong expectedMin, ulong expectedMax)
+		{
+			var update = TypeCache.GetTypesDerivedFrom<PropertyDrawer>().Single(type => type.Name == "JsonNumberSchemaDrawer")
+				.GetMethod("UpdateUnsigned", BindingFlags.NonPublic | BindingFlags.Static);
+
+			var asset = CreateAsset(root =>
+			{
+				SetNumber(root, Whole | JsonNumberOptions.InRange, min, max);
+				root.FindPropertyRelative("unsigned").boolValue = isUnsigned;
+				update.Invoke(null, new object[]
+					{ Whole | JsonNumberOptions.InRange, root.FindPropertyRelative("min"), root.FindPropertyRelative("max"), isUnsigned });
+			});
+
+			AssertRootError(asset, null);
+			Assert.AreEqual(expectedMin, unchecked((ulong)((JsonNumberSchema)asset.Root).Min));
+			Assert.AreEqual(expectedMax, unchecked((ulong)((JsonNumberSchema)asset.Root).Max));
+		}
+
 		// Both limits on, then the other type
 		[Test]
 		public void TickingWholeNumber_ExcludesNothing([Values(false, true)] bool isWhole)
@@ -155,6 +224,12 @@ namespace Saesentsessis.Tests.Editor.Json.Schema.Authoring
 			AssertRootError(asset, null);
 		}
 
+		private static void SetUnsigned(SerializedProperty property, JsonNumberOptions options, ulong min, ulong max)
+		{
+			SetNumber(property, options, unchecked((long)min), unchecked((long)max));
+			property.FindPropertyRelative("unsigned").boolValue = true;
+		}
+
 		private static void SetString(SerializedProperty property, JsonStringOptions options, uint min, uint max)
 		{
 			SetNode(property, new JsonStringSchema());
@@ -172,7 +247,13 @@ namespace Saesentsessis.Tests.Editor.Json.Schema.Authoring
 			var before = Enum.ToObject(update.GetParameters()[1].ParameterType, property.intValue);
 
 			property.intValue = options;
-			update.Invoke(null, new[] { property, before, node.FindPropertyRelative("min"), node.FindPropertyRelative("max") });
+			var arguments = new List<object> { property, before, node.FindPropertyRelative("min"), node.FindPropertyRelative("max") };
+
+			// Only of numbers
+			if (node.FindPropertyRelative("unsigned") is { } unsigned)
+				arguments.Add(unsigned.boolValue);
+
+			update.Invoke(null, arguments.ToArray());
 		}
 
 		private static void AssertRootError(JsonSchemaDescriptorAsset asset, string expected)

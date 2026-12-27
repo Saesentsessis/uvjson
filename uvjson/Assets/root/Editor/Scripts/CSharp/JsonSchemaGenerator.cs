@@ -25,24 +25,11 @@ namespace Saesentsessis.Editor.Json.Schema.CSharp
 		/// <summary>Compiles the text into native memory. Dispose the result.</summary>
 		public static bool TryCompile(string text, List<string> errors, Allocator allocator, out NativeJsonSchema schema)
 		{
-			schema = default;
-			var context = new NativeJsonSchema.ImportContext(32, 32, Allocator.TempJob);
-
-			try
-			{
-				if (TryCompile(text, errors, ref context) == false)
-					return false;
-
-				var properties = context.Properties.AsArray();
-				using var keys = SchemaTextCompactor.CompactKeys(properties, context.Keys.AsArray(), Allocator.TempJob);
-				schema = new NativeJsonSchema(context.Nodes.AsArray(), in properties, in keys, allocator);
-
+			if (NativeJsonSchema.TryCompile(text, allocator, out schema, out var result))
 				return true;
-			}
-			finally
-			{
-				context.Dispose();
-			}
+
+			AddError(errors, text, result.ToString(text));
+			return false;
 		}
 
 		/// <summary>Compiles the text into a new asset that isn't saved anywhere.</summary>
@@ -78,8 +65,13 @@ namespace Saesentsessis.Editor.Json.Schema.CSharp
 			if (result.ErrorCode == JsonOperationError.None)
 				return true;
 
-			errors.Add($"The generated schema doesn't compile, which is a bug in uvjson. {result.ToString(bytes)}\n{text}");
+			AddError(errors, text, result.ToString(bytes));
 			return false;
+		}
+
+		private static void AddError(List<string> errors, string text, string message)
+		{
+			errors.Add($"The generated schema doesn't compile, which is a bug in uvjson. {message}\n{text}");
 		}
 	}
 }

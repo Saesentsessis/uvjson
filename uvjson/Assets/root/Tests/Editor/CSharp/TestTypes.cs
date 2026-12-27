@@ -196,6 +196,10 @@ namespace Saesentsessis.Tests.Editor.Json.Schema.CSharp
 			[Min(1), Range(0, 9)] public byte both = 5;
 			[Range(0, 50), JsonRange(0, 5)] public int ours;
 			[JsonRange(long.MinValue, long.MaxValue)] public long everything;
+			[JsonRange(0, 1ul << 63)] public ulong unsigned;
+			[JsonRange(5, 9)] public ulong unsignedSmall = 5;
+			[JsonRange(1e18, 1e19)] public ulong unsignedReal = 1000000000000000000;
+			[Min(3)] public ulong unsignedMinimum = 3;
 			[JsonRange(1, 3)] public List<int> listed;
 			[JsonRange(1, 3)] public Rarity rarity = (Rarity)1;
 			[JsonLength(max: 3)] public string shortText;

@@ -34,7 +34,7 @@ public static class SymbolsExample
 | | |
 |---|---|
 | `NodeToRangeMap` | From the index of a [node](RuntimeJsonSchemaNode.md) to its name |
-| `HashToRangeMap` | All names, by their FNV-1a hash |
+| `HashToRangeMap` | The names by their FNV-1a hash. Of names with the same hash it has only one. |
 | `Get(range)` | The text of a name, as UTF-8 |
 | `Text`, `GetElementAt(index)` | The text of all names together. Names can share parts of it. |
 | `IsCreated` | Whether it has any data |

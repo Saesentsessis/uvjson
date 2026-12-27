@@ -8,7 +8,7 @@ into the player. Not part of the package: it goes into a scratch copy of the
 dev project.
 
 1. Copy `uvjson/Assets`, `Packages` and `ProjectSettings` to a scratch folder (outside the repository). Put
-   `NeonCheck.cs`, `BakedCheck.cs`, `BatchCheck.cs` and `NeonCheck.asmdef` in its `Assets/NeonCheck/`, and the `Editor/` folder in `Assets/NeonCheck/Editor/`.
+   `NeonCheck.cs`, `BakedCheck.cs`, `BatchCheck.cs`, `ScheduleCheck.cs` and `NeonCheck.asmdef` in its `Assets/NeonCheck/`, and the `Editor/` folder in `Assets/NeonCheck/Editor/`.
 2. Generate the cases (Windows target, Burst AVX2):
    `Unity.exe -batchmode -quit -nographics -projectPath <copy> -executeMethod NeonCheckBuild.Generate --burst-force-sync-compilation`
    (writes `Assets/Resources/neon_cases.bytes`). `-executeMethod NeonCheckBuild.CheckInEditor --burst-disable-compilation` then

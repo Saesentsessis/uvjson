@@ -49,11 +49,11 @@ EOF
 # Run from the out dir: the compiler writes relative to its current directory
 cd "$V"
 # bcl 1.8.29 often crashes partway. With its cache kept and the output emptied, the next run goes on from the libraries it
-# has finished. all.s collects the listings of every attempt, so a method can be in it twice
+# has finished. It can also hang (once, 2026-12-27: 7 minutes at full load), hence the time limit. all.s collects the listings of every attempt, so a method can be in it twice
 : > "${V:?}/all.s"
 for ATTEMPT in $(seq 1 12); do
 	rm -rf "${V:?}/out" "${V:?}/tmp"; mkdir -p "$V/out" "$V/tmp"
-	if "$BURST/.Runtime/bcl.exe" @"$V/asm.rsp" > "$V/attempt.s" 2>&1; then DONE=1; else DONE=0; fi
+	if timeout 180 "$BURST/.Runtime/bcl.exe" @"$V/asm.rsp" > "$V/attempt.s" 2>&1; then DONE=1; else DONE=0; fi
 	cat "$V/attempt.s" >> "$V/all.s"
 	[ "$DONE" = 1 ] && break
 done

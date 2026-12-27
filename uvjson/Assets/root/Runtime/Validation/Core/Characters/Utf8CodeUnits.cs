@@ -235,6 +235,15 @@ namespace Saesentsessis.Json.Schema.Validation.Core.Characters
 		public ulong LoadNarrow(byte* data, int index) => MemoryUtils.Load64(data + index);
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		public v128 LoadNarrow16(byte* data, int index)
+		{
+			if (X86.Sse2.IsSse2Supported)
+				return X86.Sse2.loadu_si128(data + index);
+
+			return default;
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
 		public int UnitsBeforeQuote(byte* data, int index)
 		{
 			if (X86.Sse2.IsSse2Supported)

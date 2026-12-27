@@ -7,13 +7,13 @@ This manual describes the schema format and every public type of the package. Fo
 
 | Page | What it is for |
 |---|---|
-| [JsonValidator](JsonValidator.md) | The functions that check a document |
+| [JsonValidator](JsonValidator.md) | The functions that check a document, right away or in a job |
 | [JsonValidationOptions](JsonValidationOptions.md) | Switches for a call |
 | [JsonValidationContext](JsonValidationContext.md) | The memory that validation needs, and its limits |
 | [JsonOperationResult](JsonOperationResult.md) | The verdict: what is wrong, and where |
 | [JsonOperationError](JsonOperationError.md) | Every error code, with an example |
 | [JsonBatch and JsonPayload](JsonBatch.md) | Many documents at once, on all worker threads |
-| [Validation jobs](ValidationJobs.md) | Ready-made jobs |
+| [Validation jobs](ValidationJobs.md) | Ready-made jobs that take pointers |
 
 ## Schemas
 
@@ -23,7 +23,7 @@ This manual describes the schema format and every public type of the package. Fo
 | [Schema assets](SchemaAssets.md) | `.uvjsonschema` files in a project: `JsonSchemaDescriptor`, `JsonSchemaDataBlob`, `JsonSchemaImporter` |
 | [JsonSchemas](JsonSchemas.md) | Schemas of your C# types: `JsonSchemas`, `JsonSchemasMenu` |
 | [Schema attributes](SchemaAttributes.md) | `[JsonSchema]`, `[JsonOptional]`, `[JsonNullable]`, `[JsonRange]`, `[JsonLength]`, `[JsonUnique]` |
-| [NativeJsonSchema and JsonSchemaView](NativeJsonSchema.md) | A compiled schema in memory |
+| [NativeJsonSchema and JsonSchemaView](NativeJsonSchema.md) | A compiled schema in memory, and how to make one from text while the game runs |
 | [RuntimeJsonSchemaNode](RuntimeJsonSchemaNode.md) | What a compiled schema consists of |
 | [Schema symbols](SchemaSymbols.md) | The names in `#anchor` and `#ref` |
 

@@ -45,6 +45,9 @@ namespace Saesentsessis.Json.Schema.Utils
 		public void AppendRaw(long value)
 			=> _writer.Append(value);
 
+		public void AppendRaw(ulong value)
+			=> _writer.Append(value);
+
 		public void Append(double value)
 		{
 			if (_newLine)

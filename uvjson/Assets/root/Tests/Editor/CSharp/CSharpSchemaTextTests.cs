@@ -40,7 +40,7 @@ namespace Saesentsessis.Tests.Editor.Json.Schema.CSharp
 				("i32", AnyInt),
 				("u32", "#number(min: 0, max: 4294967295)"),
 				("i64", "#number"),
-				("u64", "#number(min: 0)"),
+				("u64", "#number(min: 0, max: 18446744073709551615)"),
 				("character", "#number(min: 0, max: 65535)"),
 				("single", AnyFloat),
 				("real", "#decimal"),
@@ -69,6 +69,10 @@ namespace Saesentsessis.Tests.Editor.Json.Schema.CSharp
 				("both", "#number(min: 1, max: 9)"),
 				("ours", "#number(min: 0, max: 5)"),
 				("everything", "#number"),
+				("unsigned", "#number(min: 0, max: 9223372036854775808)"),
+				("unsignedSmall", "#number(min: 5, max: 9)"),
+				("unsignedReal", "#number(min: 1000000000000000000, max: 10000000000000000000)"),
+				("unsignedMinimum", "#number(min: 3, max: 18446744073709551615)"),
 				("listed", "[ #number(min: 1, max: 3) ]"),
 				("rarity", "#number(min: 1, max: 3)"),
 				("shortText", "#string(empty: true, max: 3)"),
@@ -151,7 +155,7 @@ namespace Saesentsessis.Tests.Editor.Json.Schema.CSharp
 		}
 
 		[Test]
-		public void LimitsThatDoNotFit_AreErrors() => AssertEveryFieldHasAnError(typeof(BadTypes.BadLimits), 18);
+		public void LimitsThatDoNotFit_AreErrors() => AssertEveryFieldHasAnError(typeof(BadTypes.BadLimits), 21);
 
 		[Test]
 		public void KeysThatCanNotBeCompared_AreErrors() => AssertEveryFieldHasAnError(typeof(BadTypes.BadUnique), 4);

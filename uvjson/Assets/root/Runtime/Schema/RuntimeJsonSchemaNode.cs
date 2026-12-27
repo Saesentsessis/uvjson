@@ -7,6 +7,9 @@ namespace Saesentsessis.Json.Schema
 	[StructLayout(LayoutKind.Explicit, Size = 24, Pack = 8)]
 	public readonly struct RuntimeJsonSchemaNode : IEquatable<RuntimeJsonSchemaNode>
 	{
+		// In _numberOptions, instead of WholeNumber: only the numbers that aren't long have to look at it
+		private const byte Unsigned = 1 << 3;
+
 		[FieldOffset(0)] public readonly JsonSchemaType Type;
 
 		/// <summary>Null is accepted too: <c>#nullable</c>. Not set for <see cref="JsonSchemaType.Any"/>, which accepts it anyway.</summary>
@@ -36,10 +39,14 @@ namespace Saesentsessis.Json.Schema
 		[FieldOffset(8)] public readonly uint MaxLength;
 		
 		// Number fields
-		[FieldOffset(2)] public readonly JsonNumberOptions NumberOptions;
+		[FieldOffset(2)] private readonly byte _numberOptions;
+		/// <summary>Of a whole number that isn't <see cref="IsUnsigned"/>. The smallest <c>long</c> without a minimum.</summary>
 		[FieldOffset(8)] public readonly long MinLong;
+		[FieldOffset(8)] public readonly ulong MinULong;
 		[FieldOffset(8)] public readonly double MinDouble;
+		/// <summary>Of a whole number that isn't <see cref="IsUnsigned"/>. The largest <c>long</c> without a maximum.</summary>
 		[FieldOffset(16)] public readonly long MaxLong;
+		[FieldOffset(16)] public readonly ulong MaxULong;
 		[FieldOffset(16)] public readonly double MaxDouble;
 
 		public int ArrayElementSchemaIndex => SchemaAnyIndex.Unmarked(_elementIndex);
@@ -52,10 +59,24 @@ namespace Saesentsessis.Json.Schema
 		public bool HasMaxLength => (StringOptions & JsonStringOptions.MaxLength) != 0;
 		public bool HasAnyLengthBound => (StringOptions & JsonStringOptions.InRange) != 0;
 		
-		public bool IsWholeNumber => (NumberOptions & JsonNumberOptions.WholeNumber) != 0;
-		public bool HasMinBound => (NumberOptions & JsonNumberOptions.MinBound) != 0;
-		public bool HasMaxBound => (NumberOptions & JsonNumberOptions.MaxBound) != 0;
-		public bool HasAnyBound => (NumberOptions & JsonNumberOptions.InRange) != 0;
+		public JsonNumberOptions NumberOptions => IsUnsigned
+			? JsonNumberOptions.WholeNumber | JsonNumberOptions.InRange
+			: (JsonNumberOptions)_numberOptions;
+
+		public bool IsWholeNumber => (_numberOptions & ((byte)JsonNumberOptions.WholeNumber | Unsigned)) != 0;
+
+		/// <summary>
+		/// A whole number with a maximum that no <c>long</c> can hold: its limits are <see cref="MinULong"/> and <see cref="MaxULong"/>,
+		/// and it has both.
+		/// </summary>
+		public bool IsUnsigned => (_numberOptions & Unsigned) != 0;
+
+		/// <summary>A whole number that isn't <see cref="IsUnsigned"/>.</summary>
+		internal bool IsLong => (_numberOptions & (byte)JsonNumberOptions.WholeNumber) != 0;
+
+		public bool HasMinBound => (_numberOptions & (byte)JsonNumberOptions.MinBound) != 0;
+		public bool HasMaxBound => (_numberOptions & (byte)JsonNumberOptions.MaxBound) != 0;
+		public bool HasAnyBound => (_numberOptions & (byte)JsonNumberOptions.InRange) != 0;
 
 		/// <summary>At most 64 different values fit it, apart from null: a set of them is one word.</summary>
 		internal bool HasFewValues => Type switch
@@ -95,18 +116,35 @@ namespace Saesentsessis.Json.Schema
 		{
 			this = default;
 			Type = JsonSchemaType.Number;
-			NumberOptions = options;
-			MinLong = min;
-			MaxLong = max;
+			_numberOptions = OptionBits(options);
+
+			// So that one comparison checks both limits, whichever are set
+			MinLong = HasMinBound ? min : long.MinValue;
+			MaxLong = HasMaxBound ? max : long.MaxValue;
+		}
+
+		private RuntimeJsonSchemaNode(ulong min, ulong max)
+		{
+			this = default;
+			Type = JsonSchemaType.Number;
+			_numberOptions = (byte)JsonNumberOptions.InRange | Unsigned;
+			MinULong = min;
+			MaxULong = max;
 		}
 
 		private RuntimeJsonSchemaNode(JsonNumberOptions options, double min, double max)
 		{
 			this = default;
 			Type = JsonSchemaType.Number;
-			NumberOptions = options;
+			_numberOptions = OptionBits(options);
 			MinDouble = min;
 			MaxDouble = max;
+		}
+
+		// "Everything" in an Inspector sets the bits without a name too
+		private static byte OptionBits(JsonNumberOptions options)
+		{
+			return (byte)(options & (JsonNumberOptions.WholeNumber | JsonNumberOptions.InRange));
 		}
 
 		private RuntimeJsonSchemaNode(JsonStringOptions options, uint minLength, uint maxLength)
@@ -138,6 +176,14 @@ namespace Saesentsessis.Json.Schema
 		internal static RuntimeJsonSchemaNode CreateNumber(JsonNumberOptions options, long min, long max)
 		{
 			return new RuntimeJsonSchemaNode(options, min, max);
+		}
+
+		/// <summary>A whole number from <paramref name="min"/> to <paramref name="max"/>: the same node as for a <c>long</c>, if that can hold them.</summary>
+		internal static RuntimeJsonSchemaNode CreateNumber(ulong min, ulong max)
+		{
+			return max > long.MaxValue
+				? new RuntimeJsonSchemaNode(min, max)
+				: new RuntimeJsonSchemaNode(JsonNumberOptions.WholeNumber | JsonNumberOptions.InRange, (long)min, (long)max);
 		}
 
 		internal static RuntimeJsonSchemaNode CreateNumber(JsonNumberOptions options, double min, double max)
@@ -186,7 +232,7 @@ namespace Saesentsessis.Json.Schema
 				                         && MinLength == other.MinLength
 				                         && MaxLength == other.MaxLength,
 				
-				JsonSchemaType.Number => NumberOptions == other.NumberOptions
+				JsonSchemaType.Number => _numberOptions == other._numberOptions
 				                         && MinLong == other.MinLong
 				                         && MaxLong == other.MaxLong,
 				
@@ -222,7 +268,7 @@ namespace Saesentsessis.Json.Schema
 					hash = (hash * magic) ^ MaxLength.GetHashCode();
 					break;
 				case JsonSchemaType.Number:
-					hash = (hash * magic) ^ (int)NumberOptions;
+					hash = (hash * magic) ^ _numberOptions;
 					hash = (hash * magic) ^ MinLong.GetHashCode();
 					hash = (hash * magic) ^ MaxLong.GetHashCode();
 					break;

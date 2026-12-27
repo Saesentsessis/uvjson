@@ -3,6 +3,7 @@ using System.Diagnostics;
 using Saesentsessis.Json.Schema.Results;
 using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
+using Unity.Mathematics;
 
 namespace Saesentsessis.Json.Schema.Validation
 {
@@ -112,6 +113,17 @@ namespace Saesentsessis.Json.Schema.Validation
 			if (AtomicSafetyHandle.IsDefaultValue(_schemaSafety) == false)
 				AtomicSafetyHandle.CheckExistsAndThrow(_schemaSafety);
 #endif
+		}
+
+		/// <summary>What a context needs at most to validate this document.</summary>
+		internal void GetNeeds(JsonValidationOptions options, int maxDepth, int maxSeenCapacity, out int scratchWords, out int seenCapacity)
+		{
+			var needsSeenValues = HasSchema ? Needs.NeedsSeenValues : (options & JsonValidationOptions.RejectDuplicateKeys) != 0;
+
+			scratchWords = HasSchema ? JsonValidationContext.ScratchWordsFor(Needs, maxDepth) : 0;
+
+			// Every key, element, object and array takes at least one unit, so a short document can't need all of it
+			seenCapacity = needsSeenValues ? math.min(_length, maxSeenCapacity) : 0;
 		}
 
 		internal void Validate(JsonValidationOptions options, ref JsonValidationContext context, out JsonOperationResult result)

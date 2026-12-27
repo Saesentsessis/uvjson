@@ -78,8 +78,16 @@ namespace Saesentsessis.Json.Schema.Validation.Core.Validators
 				}
 			}
 
-			if (node->IsWholeNumber == false)
-				return ParseDecimal(data, length, index, next, node, negative, result);
+			// Only a number that isn't a long is tested again
+			if (node->IsLong == false)
+			{
+				return Hint.Unlikely(node->IsUnsigned)
+					? ParseUnsigned(data, length, index, next, node, negative, result)
+					: ParseDecimal(data, length, index, next, node, negative, result);
+			}
+
+			if (node->HasAnyBound)
+				return ParseLong(data, length, index, next, node, negative, result);
 
 			// GetNumberLength expects a digit at the pointer
 			if (negative && JsonScanner<TUnits>.IsDigit(default(TUnits).Load(data, index)) == false)
@@ -88,23 +96,9 @@ namespace Saesentsessis.Json.Schema.Validation.Core.Validators
 				return -1;
 			}
 
-			return ParseWholeDigits(data, length, index, node, negative, result);
-		}
+			var digits = default(TUnits).GetNumberLength(data, index, length - index, negative);
 
-		/// <summary>Whole-number digits at <paramref name="index"/> (a digit is there), sign already consumed.</summary>
-		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		public static int ParseWholeDigits(byte* data, int length, int index, RuntimeJsonSchemaNode* node, bool negative,
-			JsonOperationResult* result)
-		{
-			var digitCount = default(TUnits).GetNumberLength(data, index, length - index, negative);
-
-			if (Hint.Unlikely(digitCount == 0))
-				return RejectWholeNumber(data, index, result);
-
-			if (node->HasAnyBound && ValidateWholeBounds(data, index, digitCount, node, negative, result) == false)
-				return -1;
-
-			return index + digitCount;
+			return Hint.Likely(digits != 0) ? index + digits : RejectWholeNumber(data, index, result);
 		}
 
 		// What GetNumberLength turns down: a zero with more digits after it, or a number that no long can hold
@@ -119,27 +113,114 @@ namespace Saesentsessis.Json.Schema.Validation.Core.Validators
 			return -1;
 		}
 
+		/// <summary>A whole number against a node with limits that a <c>long</c> can hold.</summary>
+		/// <remarks>The next one has the same parameters, so that it is reached by a jump, without a stack frame here.</remarks>
 		[MethodImpl(MethodImplOptions.NoInlining)]
-		private static bool ValidateWholeBounds(byte* data, int start, int digitCount, RuntimeJsonSchemaNode* node,
-			bool negative, JsonOperationResult* result)
+		private static int ParseLong(byte* data, int length, int index, int next, RuntimeJsonSchemaNode* node, bool negative,
+			JsonOperationResult* result)
 		{
-			var magnitude = default(TUnits).ParseDigits(data, start, digitCount);
-			var value = negative ? -magnitude : magnitude;
-			var end = start + digitCount;
+			if (Hint.Likely(length - index >= JsonUnsignedNumbers<TUnits>.WindowUnits))
+			{
+				var isValid = JsonUnsignedNumbers<TUnits>.TryReadWindow(data, index, out var digits, out var magnitude);
 
-			if (node->HasMinBound && value < node->MinLong)
+				// Less one if there is a minus: then all bits but the first are free for both signs (-0 goes on to CheckLong), and
+				// flipping them gives the negative value
+				var sign = negative ? 1ul : 0ul;
+				magnitude -= sign;
+				var value = magnitude ^ (0ul - sign);
+
+				// Both limits at once: below the minimum it wraps to more than the range has. No digits: only after a minus
+				if (Hint.Likely(isValid & (digits != 0) & ((long)magnitude >= 0) &
+				                (value - (ulong)node->MinLong <= (ulong)node->MaxLong - (ulong)node->MinLong)))
+					return index + digits;
+			}
+
+			return CheckLong(data, length, index, next, node, negative, result);
+		}
+
+		// The same for every number: near the end of the input, and those that fail
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		private static int CheckLong(byte* data, int length, int index, int next, RuntimeJsonSchemaNode* node, bool negative,
+			JsonOperationResult* result)
+		{
+			var units = default(TUnits);
+
+			if (negative && JsonScanner<TUnits>.IsDigit(units.Load(data, index)) == false)
+			{
+				JsonOperationResult.InvalidIntegerPart(index, out *result);
+				return -1;
+			}
+
+			var digits = units.GetNumberLength(data, index, length - index, negative);
+
+			if (digits == 0)
+				return RejectWholeNumber(data, index, result);
+
+			var magnitude = units.ParseDigits(data, index, digits);
+			var value = negative ? -magnitude : magnitude;
+			var end = index + digits;
+
+			if (value < node->MinLong)
 			{
 				JsonOperationResult.WholeNumberIsTooSmall(end, node->MinLong, out *result);
-				return false;
+				return -1;
 			}
 
-			if (node->HasMaxBound && value > node->MaxLong)
+			if (value > node->MaxLong)
 			{
 				JsonOperationResult.WholeNumberIsTooLarge(end, node->MaxLong, out *result);
-				return false;
+				return -1;
 			}
 
-			return true;
+			return end;
+		}
+
+		/// <summary>A whole number against a node with limits that a <c>long</c> can't hold.</summary>
+		/// <remarks>The next one has the same parameters, so that it is reached by a jump, without a stack frame here.</remarks>
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		private static int ParseUnsigned(byte* data, int length, int index, int next, RuntimeJsonSchemaNode* node,
+			bool negative, JsonOperationResult* result)
+		{
+			if (Hint.Likely((negative == false) & (length - index >= JsonUnsignedNumbers<TUnits>.WindowUnits)))
+			{
+				var isValid = JsonUnsignedNumbers<TUnits>.TryReadWindow(data, index, out var digits, out var value);
+
+				// Both limits at once: below the minimum it wraps to more than the range has
+				if (Hint.Likely(isValid & (value - node->MinULong <= node->MaxULong - node->MinULong)))
+					return index + digits;
+			}
+
+			return CheckUnsigned(data, length, index, next, node, negative, result);
+		}
+
+		// The same for every number: near the end of the input, and those that fail
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		private static int CheckUnsigned(byte* data, int length, int index, int next, RuntimeJsonSchemaNode* node,
+			bool negative, JsonOperationResult* result)
+		{
+			if (negative && JsonScanner<TUnits>.IsDigit(default(TUnits).Load(data, index)) == false)
+			{
+				JsonOperationResult.InvalidIntegerPart(index, out *result);
+				return -1;
+			}
+
+			if (JsonUnsignedNumbers<TUnits>.TryRead(data, length, index, out var digits, out var value) == false)
+				return RejectWholeNumber(data, index, result);
+
+			// -0 is 0
+			if (value < node->MinULong || (negative && value != 0))
+			{
+				JsonOperationResult.UnsignedNumberIsTooSmall(index + digits, node->MinULong, out *result);
+				return -1;
+			}
+
+			if (value > node->MaxULong)
+			{
+				JsonOperationResult.UnsignedNumberIsTooLarge(index + digits, node->MaxULong, out *result);
+				return -1;
+			}
+
+			return index + digits;
 		}
 
 		/// <summary>A decimal number at <paramref name="index"/>, sign already consumed.</summary>

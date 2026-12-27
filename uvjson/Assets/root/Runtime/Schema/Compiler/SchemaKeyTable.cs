@@ -28,6 +28,13 @@ namespace Saesentsessis.Json.Schema.Compiler
 		/// <summary>A property with the key, but without a node.</summary>
 		public RuntimeJsonSchemaProperty this[int key] => _keys.Ptr[key];
 
+		/// <summary>The block has to be cleared too.</summary>
+		public void Clear()
+		{
+			_keys.Clear();
+			_indices.Clear();
+		}
+
 		public void Dispose()
 		{
 			_keys.Dispose();

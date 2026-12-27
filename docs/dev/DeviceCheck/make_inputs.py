@@ -1,5 +1,5 @@
 import json,random,sys,os,struct
-W=sys.argv[1]; root="M:/Unity/Projects/uvjson/"; R=random.Random(7); SIZE=400_000
+W=sys.argv[1]; root="M:/Unity/Projects/uvjson/"; R=random.Random(7); U=random.Random(64); SIZE=400_000
 rd=lambda p: open(root+p,encoding="utf-8-sig").read()
 D="uvjson/Assets/Data/"; E="External/simdjson-data/jsonexamples/"
 rec=rd(D+"Monkey.json").strip(); assert rec[0]=="["
@@ -19,6 +19,12 @@ m=rd(D+"Monkey.uvjsonschema"); mk=rep(rec)
 docs={
 "monkey":(m,mk),"pretty":(m,json.dumps(json.loads(mk),indent=2,ensure_ascii=False)),
 "int64":("[ #number ]",rep(rd(D+"Int64_array_x1024_full_range.json"))),
+"int64limits":("[ #number(min: -9223372036854775807, max: 9223372036854775806) ]",rep(rd(D+"Int64_array_x1024_full_range.json"))),
+"uint64":("[ #number(min: 0, max: 18446744073709551615) ]",build(lambda:str(U.getrandbits(64)))),
+"smalllimits":("[ #number(min: 0, max: 99999) ]",build(lambda:str(U.randint(0,9999)))),
+"smalluint":("[ #number(min: 0, max: 18446744073709551615) ]",build(lambda:str(U.randint(0,9999)))),
+"mixedlimits":("[ #number(min: 0, max: 999999999999999999) ]",build(lambda:str(U.randrange(10**U.randint(1,18))))),
+"mixeduint":("[ #number(min: 0, max: 18446744073709551615) ]",build(lambda:str(U.randrange(10**U.randint(1,18))))),
 "smallints":("[ #number ]",build(lambda:str(R.randint(0,9999)))),
 "decimals":("[ #decimal ]",build(lambda:repr(R.uniform(-1e6,1e6)))),
 "decimallimits":("[ #decimal(min: -1e6, max: 1e6) ]",build(lambda:repr(R.uniform(-1e6,1e6)))),
@@ -73,6 +79,10 @@ docs["uniquestrings"]=("#unique [ #string ]",J([word(10) for _ in range(3000)]))
 docs["uniquenumbers"]=("#unique [ #number ]",J(R.sample(range(10**6),3000)))
 docs["uniqueid"]=('#unique(id) [ { "id": #string, "n": #number } ]',J([{"id":f"item{i:05}","n":R.randint(0,99999)} for i in range(3000)]))
 docs["uniqueshort"]=("[ #unique [ #string ] ]",build(lambda:J([word(R.randint(4,12)) for _ in range(10)])))
+# The fields of a C# class: int, short, byte and long, with the limits their types give them
+IK={"id":(-2**31,2**31-1,99999),"level":(0,255,99),"score":(-2**31,2**31-1,10**7),"x":(-32768,32767,-999),"y":(-32768,32767,-999),"coins":(-2**31,2**31-1,5000),"time":(-2**63,2**63-1,1900000000000)}
+docs["intrecords"]=("[ #flexible { "+", ".join(f'"{k}": #number(min: {a}, max: {b})' for k,(a,b,_) in IK.items())+" } ]",
+    build(lambda:J({k:U.randint(0,m) if m>0 else U.randint(m,-m) for k,(_,_,m) in IK.items()})))
 for n in ("twitter","citm_catalog","canada"): docs[n]=("#flexible {}",rd(E+n+".json"))
 # Schemas to compile: without a schema of their own
 def records(n):

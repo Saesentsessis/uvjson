@@ -19,6 +19,15 @@ namespace Saesentsessis.Json.Schema.Attributes
 			Max = max;
 		}
 
+		public JsonRangeAttribute(ulong min, ulong max)
+		{
+			IsWhole = true;
+			WholeMin = min;
+			WholeMax = max;
+			Min = min;
+			Max = max;
+		}
+
 		public JsonRangeAttribute(double min, double max)
 		{
 			Min = min;
@@ -30,7 +39,9 @@ namespace Saesentsessis.Json.Schema.Attributes
 
 		/// <summary>Whether the limits were given as whole numbers, which a double can't always hold.</summary>
 		internal bool IsWhole { get; }
-		internal long WholeMin { get; }
-		internal long WholeMax { get; }
+
+		// They hold every long and every ulong
+		internal decimal WholeMin { get; }
+		internal decimal WholeMax { get; }
 	}
 }

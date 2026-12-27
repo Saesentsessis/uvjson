@@ -13,12 +13,14 @@ using Unity.Collections;
 
 namespace Saesentsessis.Tests.Editor.Json.Schema
 {
-	/// <summary>The error codes in <c>Documentation~/JsonOperationError.md</c>, and every example in <c>SchemaFormat.md</c>.</summary>
+	/// <summary>The error codes in <c>Documentation~/JsonOperationError.md</c>, every example in <c>SchemaFormat.md</c>, and the README.</summary>
 	public class DocumentationTests
 	{
 		private static readonly string Page = File.ReadAllText(TestUtils.GetPackageFilePath("Documentation~/JsonOperationError.md"));
 
 		private static readonly string FormatPage = File.ReadAllText(TestUtils.GetPackageFilePath("Documentation~/SchemaFormat.md")).Replace("\r", "");
+
+		private static readonly string Readme = File.ReadAllText(TestUtils.GetPackageFilePath("README.md")).Replace("\r", "");
 
 		// Tables with these columns, up to the first line that is no row
 		private static IEnumerable<string[]> Rows(string header)
@@ -76,6 +78,101 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 
 			foreach (var row in errors)
 				Assert.Throws<InvalidDataException>(() => TestUtils.CompileSchema(CodeIn(row[0]).Single()).Dispose(), row[0]);
+		}
+
+		// What each schema of the README's table is said to accept, and what it doesn't
+		private static readonly (string Schema, string[] Valid, string[] Invalid)[] ReadmeSchemas =
+		{
+			("#bool", new[] { "true", "false" }, new[] { "null", "1" }),
+			("#string", new[] { "\"a\"" }, new[] { "\"\"", "null" }),
+			("#string(empty: true)", new[] { "\"\"", "\"a\"" }, new[] { "null" }),
+			("#string(min: 3, max: 32)", new[] { "\"abc\"", "\"abcdefghijklmnopqrstuvwxyzabcdef\"" }, new[] { "\"ab\"", "\"abcdefghijklmnopqrstuvwxyzabcdefg\"" }),
+			("#number", new[] { "-9223372036854775808", "9223372036854775807" }, new[] { "9223372036854775808", "1.5" }),
+			("#number(min: 0, max: 100)", new[] { "0", "100" }, new[] { "-1", "101" }),
+			("#decimal", new[] { "1", "-0.5", "1e300" }, new[] { "1e400", "\"1\"" }),
+			("#decimal(min: -1.5)", new[] { "-1.5", "3" }, new[] { "-1.6" }),
+			("#any", new[] { "null", "[1, {}]" }, new[] { "x" }),
+			("#nullable #string", new[] { "null", "\"a\"" }, new[] { "\"\"", "1" }),
+			("[ #number ]", new[] { "[]", "[1, 1]" }, new[] { "[1.5]", "1" }),
+			("#unique [ #number ]", new[] { "[]", "[1, 2]" }, new[] { "[1, 2, 1]" }),
+			("#unique(id) [ { \"id\": #number } ]", new[] { "[{\"id\": 1}, {\"id\": 2}]" }, new[] { "[{\"id\": 1}, {\"id\": 1}]" }),
+			("{ \"id\": #number, \"name\": #string }", new[] { "{\"name\": \"a\", \"id\": 1}" }, new[] { "{\"id\": 1}", "{\"id\": 1, \"name\": \"a\", \"x\": 1}", "{\"id\": 1, \"name\": \"a\", \"id\": 1}" }),
+			("{ \"id\": #number, #optional \"name\": #string }", new[] { "{\"id\": 1}", "{\"id\": 1, \"name\": \"a\"}" }, new[] { "{\"name\": \"a\"}" }),
+			("#flexible { \"id\": #number }", new[] { "{\"id\": 1}", "{\"x\": [], \"id\": 1, \"y\": 2}" }, new[] { "{\"x\": 1}" }),
+			("#anchor(Point) { \"x\": #number }", new[] { "{\"x\": 1}" }, new[] { "{}" }),
+			("#ref(Point)", new[] { "{\"x\": 1}" }, new[] { "{}" }),
+			("#number(min: 0, max: 18446744073709551615)", new[] { "0", "18446744073709551615" }, new[] { "-1", "18446744073709551616" })
+		};
+
+		[Test]
+		public void Readme_SchemasAcceptWhatItSays()
+		{
+			var table = Regex.Match(Readme, @"^\| In the schema \| Accepts \|\n\|[-|]+\n((?:\|.*\n)+)", RegexOptions.Multiline).Groups[1].Value;
+			var schemas = table.Split('\n').Where(line => line.Length > 0).Select(line => CodeIn(line)[0]).ToList();
+			schemas.Add(Regex.Match(Readme, @"`(#number\([^`]*\d{20}\))`").Groups[1].Value);
+
+			CollectionAssert.AreEqual(schemas, ReadmeSchemas.Select(schema => schema.Schema));
+
+			foreach (var (schema, valid, invalid) in ReadmeSchemas)
+			{
+				// A reference needs the part it refers to
+				var isReference = schema == "#ref(Point)";
+				var text = isReference ? "{ \"a\": #anchor(Point) { \"x\": #number }, \"b\": #ref(Point) }" : schema;
+
+				string Document(string json) => isReference ? $"{{\"a\": {{\"x\": 1}}, \"b\": {json}}}" : json;
+
+				FormatExample_IsTrue(text, valid.Select(Document).ToArray(), invalid.Select(Document).ToArray());
+			}
+		}
+
+		[Test]
+		public void Readme_ErrorMessage_IsTheRealOne()
+		{
+			var blocks = Regex.Matches(Readme, "^```\n(.*?)^```", RegexOptions.Multiline | RegexOptions.Singleline);
+			using var schema = TestUtils.CompileSchema(blocks[0].Groups[1].Value);
+			var context = JsonValidationContext.ForSchema(schema.AsView(), JsonValidationContext.DefaultMaxDepth, Allocator.Persistent);
+
+			// The tip about contexts: this schema needs only the depth's memory
+			Assert.AreEqual(0, context.SeenCapacity);
+
+			JsonOperationResult Validate(string json)
+			{
+				JsonValidator.ValidateSchemaUtf16(json, schema.AsView(), JsonValidationOptions.None, ref context, out var result);
+				return result;
+			}
+
+			const string document = "{\n\t\"version\": \"1.0\",\n\t\"maxPlayers\": 128,\n\t\"dropRate\": 0.5,\n\t\"maps\": [ \"desert\" ]\n}";
+			const string incomplete = "{\n\t\"version\":\n\t\"1.0\"\n\n}";
+
+			Assert.AreEqual(blocks[1].Groups[1].Value.Trim(), Validate(document).ToString(document));
+			Assert.AreEqual(JsonOperationError.None, Validate(document.Replace("128", "64")).ErrorCode);
+			StringAssert.Contains($"`{Validate(incomplete).ToString(incomplete, schema.AsView()).Split(new[] { ": " }, 2, StringSplitOptions.None).Last()}`", Readme);
+
+			context.Dispose();
+		}
+
+		[Test]
+		public void Readme_Links_LeadSomewhere()
+		{
+			const string manual = "https://github.com/Saesentsessis/uvjson/blob/main/uvjson/Assets/root/Documentation~/";
+			var pages = Regex.Matches(Readme, @"\]\(" + Regex.Escape(manual) + @"([^)]+)\)");
+			Assert.Greater(pages.Count, 2);
+
+			foreach (Match page in pages)
+				Assert.IsTrue(File.Exists(TestUtils.GetPackageFilePath("Documentation~/" + page.Groups[1].Value)), page.Value);
+
+			foreach (Match link in Regex.Matches(Readme, @"\]\(#([^)]+)\)"))
+				CollectionAssert.Contains(HeadingsOf(Readme), link.Groups[1].Value);
+
+			// And from the manual to a heading here
+			foreach (var file in Directory.GetFiles(TestUtils.GetPackageFilePath("Documentation~"), "*.md"))
+			{
+				foreach (Match link in Regex.Matches(File.ReadAllText(file), @"github\.com/Saesentsessis/uvjson#([\w-]+)"))
+				{
+					if (link.Groups[1].Value != "readme")
+						CollectionAssert.Contains(HeadingsOf(Readme), link.Groups[1].Value, Path.GetFileName(file));
+				}
+			}
 		}
 
 		// Links to other pages, and to headings in them

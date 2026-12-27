@@ -51,7 +51,7 @@ An example is a document, or a document against a schema. All examples are check
 | `InvalidUnicodeEscapeCharacter` | 0x0403 | Four hex digits have to follow `\u`. | `"\u00g0"` |
 | `UnescapedControlCharacter` | 0x0404 | A character below U+0020, such as a line break, has to be escaped. | |
 | `InvalidUtf8Sequence` | 0x0405 | The bytes aren't valid UTF-8. | |
-| `LoneSurrogate` | 0x0406 | Half of a surrogate pair in UTF-16. | |
+| `LoneSurrogate` | 0x0406 | Half of a surrogate pair in UTF-16, in a document or in the text of a schema for [TryCompile](NativeJsonSchema.md#schemas-from-text). | |
 | `LoneSurrogateEscape` | 0x0407 | The same as an escape. | `"\ud800"` |
 | `StringLengthOutOfRange` | 0x0408 | The string is shorter or longer than its limits. | `"abc"` against `#string(max: 2)` |
 
@@ -65,12 +65,14 @@ An example is a document, or a document against a schema. All examples are check
 | `MissingFractionDigits` | 0x0503 | There is no digit after the decimal point. | `1.` |
 | `MissingExponentDigits` | 0x0504 | There is no digit in the exponent. | `1e` |
 | `ExpectedWholeNumber` | 0x0506 | It has a fraction or an exponent, and the schema wants a `#number`. | `5.0` against `#number` |
-| `WholeNumberIsOutOfBounds` | 0x0507 | It doesn't fit in a `long`. | `9223372036854775808` against `#number` |
+| `WholeNumberIsOutOfBounds` | 0x0507 | It doesn't fit in a `long`, or in a `ulong` if the schema's limits need one. | `9223372036854775808` against `#number` |
 | `WholeNumberIsTooSmall` | 0x0508 | It is below its limit. | `0` against `#number(min: 1)` |
 | `WholeNumberIsTooLarge` | 0x0509 | It is above its limit. | `128` against `#number(max: 64)` |
 | `DecimalNumberIsOutOfBounds` | 0x050A | It is too large for a `double`. | `1e999` against `#decimal` |
 | `DecimalNumberIsTooSmall` | 0x050B | It is below its limit. | `-0.5` against `#decimal(min: 0)` |
 | `DecimalNumberIsTooLarge` | 0x050C | It is above its limit. | `1.5` against `#decimal(max: 1)` |
+| `UnsignedNumberIsTooSmall` | 0x050D | It is below its limit, and the schema's limits need a `ulong`. | `-1` against `#number(min: 0, max: 18446744073709551615)` |
+| `UnsignedNumberIsTooLarge` | 0x050E | It is above its limit, and the schema's limits need a `ulong`. | `9223372036854775809` against `#number(min: 0, max: 9223372036854775808)` |
 
 ## 0x06: literals
 
@@ -135,6 +137,7 @@ What `JsonOperationResult.ErrorMetadata` holds depends on the code:
 | Code | Metadata |
 |---|---|
 | `WholeNumberIsTooSmall`, `WholeNumberIsTooLarge` | The limit as a `long` |
+| `UnsignedNumberIsTooSmall`, `UnsignedNumberIsTooLarge` | The limit as a `ulong` |
 | `DecimalNumberIsTooSmall`, `DecimalNumberIsTooLarge` | The bits of the limit as a `double` |
 | `StringLengthOutOfRange` | The length in the upper 32 bits, the limit in the lower ones |
 | `MissingRequiredFields` | How many keys are missing in the upper 32 bits, the index of the first one in the schema's properties in the lower ones. Use `MissingKeyCount` and `GetMissingKey`. |

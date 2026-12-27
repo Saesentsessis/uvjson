@@ -200,6 +200,12 @@ namespace Saesentsessis.Json.Schema.Results
 		internal static void WholeNumberIsTooLarge(int indexAt, long max, out JsonOperationResult result)
 			=> result = new JsonOperationResult(JsonOperationError.WholeNumberIsTooLarge, indexAt, 0, math.asulong(max));
 		
+		internal static void UnsignedNumberIsTooSmall(int indexAt, ulong min, out JsonOperationResult result)
+			=> result = new JsonOperationResult(JsonOperationError.UnsignedNumberIsTooSmall, indexAt, 0, min);
+
+		internal static void UnsignedNumberIsTooLarge(int indexAt, ulong max, out JsonOperationResult result)
+			=> result = new JsonOperationResult(JsonOperationError.UnsignedNumberIsTooLarge, indexAt, 0, max);
+
 		internal static void DecimalNumberOverflow(int indexAt, out JsonOperationResult result)
 			=> result = new JsonOperationResult(JsonOperationError.DecimalNumberIsOutOfBounds, indexAt);
 

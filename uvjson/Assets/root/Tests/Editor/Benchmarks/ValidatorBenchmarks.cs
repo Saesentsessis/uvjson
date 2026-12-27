@@ -96,6 +96,8 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 
 		[TestCase("monkey")]
 		[TestCase("int64")]
+		[TestCase("int64limits")]
+		[TestCase("uint64")]
 		[TestCase("strings")]
 		[TestCase("stringlimits")]
 		[TestCase("shortlimits")]
@@ -456,6 +458,13 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 				case "int64":
 					return (ReadSample("Data/Int64_array.uvjsonschema"),
 						Repeat(ReadSample("Data/Int64_array_x1024_full_range.json")));
+				case "int64limits":
+					// The same numbers, every one converted and compared
+					return ("[ #number(min: -9223372036854775807, max: 9223372036854775806) ]",
+						Repeat(ReadSample("Data/Int64_array_x1024_full_range.json")));
+				case "uint64":
+					// Hashes: 19 or 20 digits, about as often
+					return ("[ #number(min: 0, max: 18446744073709551615) ]", BuildUnsigned());
 				case "strings":
 					return ("[ #string ]", BuildStrings());
 				case "stringlimits":
@@ -494,6 +503,22 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 				default:
 					throw new ArgumentException(name);
 			}
+		}
+
+		private static string BuildUnsigned()
+		{
+			var random = new Random(64);
+			var bytes = new byte[8];
+			var builder = new StringBuilder("[");
+
+			while (builder.Length < 8 << 20)
+			{
+				random.NextBytes(bytes);
+				builder.Append(BitConverter.ToUInt64(bytes, 0)).Append(',');
+			}
+
+			builder[builder.Length - 1] = ']';
+			return builder.ToString();
 		}
 
 		/// <summary>

@@ -88,51 +88,66 @@ namespace Saesentsessis.Json.Schema.Compiler
 		public NativeList<RuntimeJsonSchemaNode> Nodes;
 		public NativeList<RuntimeJsonSchemaProperty> Properties;
 		public NativeList<byte> Keys;
-		public NativeHashMap<int, int> AnchorHashToNodeIndexMap;
+
+		/// <summary>The text of the names in <see cref="SchemaCompilerTables.Names"/>.</summary>
+		public NativeList<byte> Names;
 
 		[NativeDisableUnsafePtrRestriction]
 		internal SchemaCompilerTables* Tables;
 
-		public NativeHashMap<int, int> LocalIdToNodeIndexMap;
-		public NativeHashMap<int, int> LocalIdToAnchorHashMap;
-		public NativeHashMap<int, RangeInt> RefHashToByteRange;
 		public NativeHashMap<FNV1aHash, int> ObjectHashToNodeIndexMap;
-		public NativeReference<int> LastUnresolvedId;
 
 		// Node index and the '#' of the #unique arrays added here: what they compare can only be checked at the end
 		private UnsafeList<int2> _uniqueArrays;
+
+		// Of each node, one more than the '#' of the last #unique array that is this node, or 0
+		private UnsafeList<int> _uniqueStarts;
 
 		// The local id of each nullable copy of a node that wasn't known yet, and what it is a copy of
 		private UnsafeList<int2> _nullableCopies;
 
 		// Those of all objects being compiled, the innermost one's last
 		private UnsafeList<DeclaredProperty> _declared;
-		private int _nextUnresolvedId;
 
 		// Methods that move it often work on a copy, which stays in a register
 		private int _index;
 		private int _depth;
 		private int _anchorDepth;
+
+		// Which limits of the #number being compiled only fit in a ulong. Reset by whoever reads it
+		private JsonNumberOptions _unsignedLimits;
 		
+		/// <summary>Compiles the text on this thread.</summary>
+		public static void Run(ref ParseJsonSchemaJob job)
+		{
+			fixed (ParseJsonSchemaJob* jobPtr = &job)
+				Run(jobPtr);
+		}
+
+		// Not through IJob.Run, which only the main thread can call
+		[BurstCompile(DisableSafetyChecks = true)]
+		private static void Run(ParseJsonSchemaJob* job) => job->Execute();
+
 		public void Execute()
 		{
-			_nextUnresolvedId = LastUnresolvedId.Value;
-			_uniqueArrays = new UnsafeList<int2>(4, Allocator.Temp);
-			_nullableCopies = new UnsafeList<int2>(0, Allocator.Temp);
-			_declared = new UnsafeList<DeclaredProperty>(64, Allocator.Temp);
+			var firstLocalId = Tables->LocalIds.Length;
 
-			if (ParseNode(out var rootIndex, false) && ParseEnd() && ResolveNullableCopies() && ResolveReferences() && ResolveUniqueArrays() &&
+			// Not Allocator.Temp, which only the main thread and jobs have
+			_uniqueArrays = new UnsafeList<int2>(4, Allocator.TempJob);
+			_uniqueStarts = new UnsafeList<int>(0, Allocator.TempJob);
+			_nullableCopies = new UnsafeList<int2>(0, Allocator.TempJob);
+			_declared = new UnsafeList<DeclaredProperty>(64, Allocator.TempJob);
+
+			if (ParseNode(out var rootIndex, false) && ParseEnd() && ResolveNullableCopies(firstLocalId) && ResolveReferences() && ResolveUniqueArrays() &&
 			    ResolveNodeIndex(rootIndex, out rootIndex))
 				PlaceRootLast(rootIndex);
 			else
 				JsonErrorToken<Utf8CodeUnits>.Locate(DataPtr, Length, Result.GetUnsafePtrWithoutChecks(), true);
 
 			_uniqueArrays.Dispose();
+			_uniqueStarts.Dispose();
 			_nullableCopies.Dispose();
 			_declared.Dispose();
-
-			// After a failure too: the maps already hold the ids given out
-			LastUnresolvedId.Value = _nextUnresolvedId;
 		}
 
 		private bool ParseEnd()
@@ -158,8 +173,11 @@ namespace Saesentsessis.Json.Schema.Compiler
 		}
 
 		// Nullable twice is the same as once, so each one is first followed to a node that isn't one of these copies
-		private bool ResolveNullableCopies()
+		private bool ResolveNullableCopies(int firstLocalId)
 		{
+			if (_nullableCopies.Length == 0)
+				return true;
+
 			for (var i = 0; i < _nullableCopies.Length; i++)
 			{
 				ref var copy = ref _nullableCopies.ElementAt(i);
@@ -168,8 +186,12 @@ namespace Saesentsessis.Json.Schema.Compiler
 					return false;
 			}
 
+			// What was resolved so far went past the copies
+			for (var i = firstLocalId; i < Tables->LocalIds.Length; i++)
+				Tables->LocalIds.Ptr[i].Resolved = NativeJsonSchema.InvalidNodeIndex;
+
 			foreach (var copy in _nullableCopies)
-				LocalIdToNodeIndexMap[copy.x] = GetOrAddNullable(copy.y);
+				Tables->LocalIds.Ptr[~copy.x].Target = GetOrAddNullable(copy.y);
 
 			return true;
 		}
@@ -179,8 +201,7 @@ namespace Saesentsessis.Json.Schema.Compiler
 		{
 			if (nodeIndex < 0)
 			{
-				var localId = --_nextUnresolvedId;
-				LocalIdToNodeIndexMap[localId] = nodeIndex;
+				var localId = Tables->AddLocalId(nodeIndex, -1);
 				_nullableCopies.Add(new int2(localId, nodeIndex));
 				return localId;
 			}
@@ -193,16 +214,22 @@ namespace Saesentsessis.Json.Schema.Compiler
 			var copyIndex = GetOrAddNode(node.WithNullable(true));
 
 			// An array that still has to be checked, so the copy has to be too
-			for (var i = _uniqueArrays.Length - 1; node.EnforceUniqueElements && node.Type == JsonSchemaType.Array && i >= 0; i--)
-			{
-				if (_uniqueArrays[i].x != nodeIndex)
-					continue;
-
-				_uniqueArrays.Add(new int2(copyIndex, _uniqueArrays[i].y));
-				break;
-			}
+			if (UniqueStartOf(nodeIndex) != 0 && UniqueStartOf(copyIndex) == 0)
+				AddUniqueArray(copyIndex, UniqueStartOf(nodeIndex) - 1);
 
 			return copyIndex;
+		}
+
+		private int UniqueStartOf(int nodeIndex) => nodeIndex < _uniqueStarts.Length ? _uniqueStarts.Ptr[nodeIndex] : 0;
+
+		/// <param name="start">Of the declaration, for an error.</param>
+		private void AddUniqueArray(int nodeIndex, int start)
+		{
+			if (nodeIndex >= _uniqueStarts.Length)
+				_uniqueStarts.Resize(Nodes.Length, NativeArrayOptions.ClearMemory);
+
+			_uniqueStarts.Ptr[nodeIndex] = start + 1;
+			_uniqueArrays.Add(new int2(nodeIndex, start));
 		}
 
 		private bool ResolveReferences()
@@ -292,32 +319,49 @@ namespace Saesentsessis.Json.Schema.Compiler
 		// validators take a negative index as "any value"
 		private bool ResolveNodeIndex(int index, out int nodeIndex)
 		{
+			const int invalid = NativeJsonSchema.InvalidNodeIndex;
+
+			var ids = Tables->LocalIds.Ptr;
+			var name = -1;
 			nodeIndex = index;
-			RangeInt range = default;
 
 			// Each local id is visited at most once unless they form a cycle
-			for (var steps = -_nextUnresolvedId; nodeIndex < 0 && steps >= 0; steps--)
+			for (var steps = Tables->LocalIds.Length; nodeIndex < 0 && steps >= 0; steps--)
 			{
-				if (LocalIdToNodeIndexMap.TryGetValue(nodeIndex, out var next) == false)
+				ref readonly var id = ref ids[~nodeIndex];
+				var next = id.Resolved != invalid ? id.Resolved : id.Target;
+
+				if (next == invalid)
 				{
-					if (LocalIdToAnchorHashMap.TryGetValue(nodeIndex, out var anchorHash) == false)
+					if (id.Name < 0)
 						break;
 
 					// For the error: an id in the middle of a cycle can be one without a name
-					RefHashToByteRange.TryGetValue(anchorHash, out range);
+					name = id.Name;
+					next = Tables->Names.NodeOf(name);
 
-					if (AnchorHashToNodeIndexMap.TryGetValue(anchorHash, out next) == false)
+					if (next == invalid)
 						break;
 				}
 
 				nodeIndex = next;
 			}
 
-			if (nodeIndex >= 0)
-				return true;
+			if (nodeIndex < 0)
+			{
+				var range = name < 0 ? default : new RangeInt(Tables->Names.ReferenceStartOf(name), Tables->Names.LengthOf(name));
+				JsonOperationResult.FoundUnresolvedReference(range.start, range.length, out *Result.GetUnsafePtrWithoutChecks());
+				return false;
+			}
 
-			JsonOperationResult.FoundUnresolvedReference(range.start, range.length, out *Result.GetUnsafePtrWithoutChecks());
-			return false;
+			while (index < 0 && ids[~index].Resolved == invalid)
+			{
+				ref var id = ref ids[~index];
+				id.Resolved = nodeIndex;
+				index = id.Target != invalid ? id.Target : Tables->Names.NodeOf(id.Name);
+			}
+
+			return true;
 		}
 
 		/// <param name="isNullable">After <c>#nullable</c>.</param>
@@ -693,7 +737,7 @@ namespace Saesentsessis.Json.Schema.Compiler
 		private int GetOrAddDecodedKey(byte* text, int length)
 		{
 			// Never longer than with the escapes
-			var decoded = new UnsafeList<byte>(length, Allocator.Temp);
+			var decoded = new UnsafeList<byte>(length, Allocator.TempJob);
 			var reader = new JsonKeyReader<Utf8CodeUnits>(text, 0, length);
 
 			for (var c = reader.Next(); c >= 0; c = reader.Next())
@@ -866,7 +910,7 @@ namespace Saesentsessis.Json.Schema.Compiler
 			nodeIndex = GetOrAddNode(RuntimeJsonSchemaNode.CreateArray(elementNodeIndex, isUnique, uniqueKey).WithNullable(isNullable));
 
 			if (isUnique)
-				_uniqueArrays.Add(new int2(nodeIndex, uniqueStart));
+				AddUniqueArray(nodeIndex, uniqueStart);
 
 			_depth--;
 			return true;
@@ -897,19 +941,19 @@ namespace Saesentsessis.Json.Schema.Compiler
 			}
 
 			var length = _index - startIndex;
-			var hash = StringUtils.CalculateFNV1aHash(new ReadOnlySpan<byte>(DataPtr + startIndex, length));
+			var name = Tables->Names.GetOrAdd(ref Names, DataPtr + startIndex, length);
 			
 			// Consume closing bracket
 			_index++;
 			
-			if (AnchorHashToNodeIndexMap.ContainsKey(hash))
+			if (Tables->Names.NodeOf(name) != NativeJsonSchema.InvalidNodeIndex)
 			{
 				JsonOperationResult.DuplicateAnchorDeclaration(startIndex, length, out *Result.GetUnsafePtrWithoutChecks());
 				return false;
 			}
 			
-			var localId = --_nextUnresolvedId;
-			AnchorHashToNodeIndexMap[hash] = localId;
+			var localId = Tables->AddLocalId(NativeJsonSchema.InvalidNodeIndex, -1);
+			Tables->Names.NodeOf(name) = localId;
 			
 			_anchorDepth++;
 			var isParsed = ParseNode(out nodeIndex, false);
@@ -918,8 +962,8 @@ namespace Saesentsessis.Json.Schema.Compiler
 			if (isParsed == false)
 				return false;
 
-			LocalIdToNodeIndexMap[localId] = nodeIndex;
-			AnchorHashToNodeIndexMap[hash] = nodeIndex;
+			Tables->LocalIds.Ptr[~localId].Target = nodeIndex;
+			Tables->Names.NodeOf(name) = nodeIndex;
 
 			// The name is that of the declaration after it, which isn't nullable
 			if (isNullable)
@@ -1099,7 +1143,7 @@ namespace Saesentsessis.Json.Schema.Compiler
 					return false;
 				}
 
-				if (ParseWholeBound(data, length, ref index, out var value) == false)
+				if (ParseWholeBound(data, length, ref index, isMin, out var value) == false)
 					return false;
 
 				if (isMin)
@@ -1112,6 +1156,9 @@ namespace Saesentsessis.Json.Schema.Compiler
 				if (index < length && data[index] == ',')
 					index++;
 			}
+
+			if (Hint.Unlikely(_unsignedLimits != 0))
+				return AddUnsignedNumber(openingBracket, index + 1, options, min, max, isNullable, out nodeIndex);
 
 			// Limits no number can meet
 			if ((options & JsonNumberOptions.MinBound) != 0 && (options & JsonNumberOptions.MaxBound) != 0 && min > max)
@@ -1127,9 +1174,29 @@ namespace Saesentsessis.Json.Schema.Compiler
 			return true;
 		}
 
+		// With a limit above the range of a long. No integer type of C# has that and negative numbers, so it needs a minimum that isn't one
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		private bool AddUnsignedNumber(int openingBracket, int end, JsonNumberOptions options, long min, long max, bool isNullable, out int nodeIndex)
+		{
+			var isMinUnsigned = (_unsignedLimits & JsonNumberOptions.MinBound) != 0;
+			var isMaxUnsigned = (_unsignedLimits & JsonNumberOptions.MaxBound) != 0;
+			_unsignedLimits = 0;
+
+			if (isMaxUnsigned == false || (options & JsonNumberOptions.MinBound) == 0 || (isMinUnsigned == false && min < 0) || (ulong)min > (ulong)max)
+			{
+				nodeIndex = NativeJsonSchema.InvalidNodeIndex;
+				JsonOperationResult.InvalidNumberDeclaration(openingBracket, out *Result.GetUnsafePtrWithoutChecks());
+				return false;
+			}
+
+			_index = end;
+			nodeIndex = GetOrAddNode(RuntimeJsonSchemaNode.CreateNumber((ulong)min, (ulong)max).WithNullable(isNullable));
+			return true;
+		}
+
 		// A limit of a whole number: at the '-' or the first digit
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		private bool ParseWholeBound(byte* data, int length, ref int index, out long value)
+		private bool ParseWholeBound(byte* data, int length, ref int index, bool isMin, out long value)
 		{
 			// Up to 7 digits and what follows them
 			if (Hint.Likely(length - index >= 8))
@@ -1146,12 +1213,12 @@ namespace Saesentsessis.Json.Schema.Compiler
 				}
 			}
 
-			index = ParseAnyWholeBound(index, out value);
+			index = ParseAnyWholeBound(index, isMin, out value);
 			return index >= 0;
 		}
 
 		[MethodImpl(MethodImplOptions.NoInlining)]
-		private int ParseAnyWholeBound(int index, out long value)
+		private int ParseAnyWholeBound(int index, bool isMin, out long value)
 		{
 			value = 0L;
 
@@ -1160,12 +1227,19 @@ namespace Saesentsessis.Json.Schema.Compiler
 			if (negative)
 				index++;
 
-			var digitCount = index < Length && (uint)(DataPtr[index] - '0') <= 9u
-				? Int64Parser.GetNumberLength(DataPtr + index, Length - index, negative)
-				: 0;
+			var isNumber = index < Length && (uint)(DataPtr[index] - '0') <= 9u;
+			var digitCount = isNumber ? Int64Parser.GetNumberLength(DataPtr + index, Length - index, negative) : 0;
 
 			if (digitCount == 0)
 			{
+				if (isNumber && negative == false &&
+				    JsonUnsignedNumbers<Utf8CodeUnits>.TryRead(DataPtr, Length, index, out digitCount, out var unsigned))
+				{
+					_unsignedLimits |= isMin ? JsonNumberOptions.MinBound : JsonNumberOptions.MaxBound;
+					value = (long)unsigned;
+					return index + digitCount;
+				}
+
 				JsonOperationResult.InvalidNumberDeclaration(index, out *Result.GetUnsafePtrWithoutChecks());
 				return -1;
 			}
@@ -1192,16 +1266,17 @@ namespace Saesentsessis.Json.Schema.Compiler
 				return false;
 			}
 			
-			var hash = StringUtils.CalculateFNV1aHash(new ReadOnlySpan<byte>(DataPtr + startIndex, length));
+			var name = Tables->Names.GetOrAdd(ref Names, DataPtr + startIndex, length);
 			
 			// Consume closing bracket
 			_index++;
-			
-			if (AnchorHashToNodeIndexMap.TryGetValue(hash, out nodeIndex) == false)
+
+			nodeIndex = Tables->Names.NodeOf(name);
+
+			if (nodeIndex == NativeJsonSchema.InvalidNodeIndex)
 			{
-				nodeIndex = --_nextUnresolvedId;
-				RefHashToByteRange[hash] = new RangeInt(startIndex, length);
-				LocalIdToAnchorHashMap[nodeIndex] = hash;
+				nodeIndex = Tables->AddLocalId(NativeJsonSchema.InvalidNodeIndex, name);
+				Tables->Names.ReferenceStartOf(name) = startIndex;
 			}
 
 			if (isNullable)

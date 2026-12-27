@@ -45,7 +45,8 @@ namespace Saesentsessis.Json.Schema.Results
 		// The others need all of the metadata, and are always reported at the start of their token
 		private bool HasTokenOffset => ErrorCode is not (JsonOperationError.StreamOutOfRange or JsonOperationError.MissingRequiredFields or
 			JsonOperationError.StringLengthOutOfRange or JsonOperationError.WholeNumberIsTooSmall or
-			JsonOperationError.WholeNumberIsTooLarge or JsonOperationError.DecimalNumberIsTooSmall or
+			JsonOperationError.WholeNumberIsTooLarge or JsonOperationError.UnsignedNumberIsTooSmall or
+			JsonOperationError.UnsignedNumberIsTooLarge or JsonOperationError.DecimalNumberIsTooSmall or
 			JsonOperationError.DecimalNumberIsTooLarge);
 
 		/// <summary>
@@ -70,6 +71,18 @@ namespace Saesentsessis.Json.Schema.Results
 				: ErrorMetadata;
 
 			return new JsonOperationResult(ErrorCode, characterIndex, (ushort)tokenLength, metadata);
+		}
+
+		/// <summary>With another value in the low half of the metadata.</summary>
+		internal JsonOperationResult WithMetadata(uint metadata)
+		{
+			return new JsonOperationResult(ErrorCode, CharacterIndex, TokenLength, ErrorMetadata & 0xFFFF_FFFF_0000_0000ul | metadata);
+		}
+
+		/// <summary>For an input that starts with units the compiler didn't get.</summary>
+		internal JsonOperationResult MovedBy(int units)
+		{
+			return new JsonOperationResult(ErrorCode, CharacterIndex + units, TokenLength, ErrorMetadata);
 		}
 
 		/// <summary>
@@ -228,6 +241,12 @@ namespace Saesentsessis.Json.Schema.Results
 				case JsonOperationError.WholeNumberIsTooSmall:
 				case JsonOperationError.WholeNumberIsTooLarge:
 					result.Append(math.aslong(meta));
+					result.Add((byte)'.');
+					break;
+
+				case JsonOperationError.UnsignedNumberIsTooSmall:
+				case JsonOperationError.UnsignedNumberIsTooLarge:
+					result.Append(meta);
 					result.Add((byte)'.');
 					break;
 
