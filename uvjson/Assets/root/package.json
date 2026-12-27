@@ -14,7 +14,7 @@
         "simd",
         "low level"
     ],
-    "version": "0.1.0",
+    "version": "0.1.1",
     "unity": "2022.3",
     "description": "Checks that JSON is valid and matches a schema, before you deserialize it. Compiled with Burst, without managed allocations, for UTF-8 and UTF-16. Schemas come from compact .uvjsonschema files or from your C# classes.",
     "license": "MIT",

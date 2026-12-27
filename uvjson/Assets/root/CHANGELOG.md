@@ -5,12 +5,14 @@ All notable changes to this package are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this package adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.1.1] - 2026-12-27
 
 ### Fixed
 - The installer (`.unitypackage`) did nothing in projects without the Unity Test Framework: it came with its own tests, which don't compile there.
 - The installer added OpenUPM a second time if the project already had it under another name, for example the one in this package's README. Unity then
   loaded no packages at all. It now uses the registry that is there.
+- Samples *Validation Rules* and *Inspector Authoring*: if a `[SerializeReference]` list held the same object twice, which Unity does for "+" and
+  "Duplicate Array Element", the `[SubclassPicker]` of a field inside that object copied its value on every redraw and kept marking the asset as changed.
 
 ## [0.1.0] - 2026-12-26
 The first release.
