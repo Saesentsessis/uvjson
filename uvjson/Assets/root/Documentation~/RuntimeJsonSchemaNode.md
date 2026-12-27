@@ -45,7 +45,7 @@ public static class SchemaInfo
 | `Object` | `AllowAdditionalProperties` (`#flexible`), `PropertiesStartIndex`, `RequiredPropertiesCount`, `OptionalPropertiesCount`. The required properties come first. |
 | `Array` | `ArrayElementSchemaIndex` (a node), `EnforceUniqueElements` (`#unique`), `UniquePropertyIndex` (which property of the element `#unique(key)` compares, or -1) |
 | `String` | `CanBeEmpty`, `HasMinLength` and `MinLength`, `HasMaxLength` and `MaxLength`, `HasAnyLengthBound`, `StringOptions` |
-| `Number` | `IsWholeNumber`, `HasMinBound`, `HasMaxBound`, `HasAnyBound`, `NumberOptions`. The limits are `MinLong` and `MaxLong` of a whole number, otherwise `MinDouble` and `MaxDouble`. |
+| `Number` | `IsWholeNumber`, `HasMinBound`, `HasMaxBound`, `HasAnyBound`, `NumberOptions`. The limits are `MinLong` and `MaxLong` of a whole number, `MinULong` and `MaxULong` if `IsUnsigned` (a maximum that no `long` can hold; it always has both), otherwise `MinDouble` and `MaxDouble`. |
 | `Boolean`, `Any` | None |
 
 `IsNullable` belongs to every type except `Any`, which accepts `null` anyway. `None` and `Reference` don't occur in a compiled schema: a

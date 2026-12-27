@@ -113,6 +113,9 @@ namespace Saesentsessis.Json.Schema.Compiler
 		private int _index;
 		private int _depth;
 		private int _anchorDepth;
+
+		// Which limits of the #number being compiled only fit in a ulong. Reset by whoever reads it
+		private JsonNumberOptions _unsignedLimits;
 		
 		public void Execute()
 		{
@@ -1099,7 +1102,7 @@ namespace Saesentsessis.Json.Schema.Compiler
 					return false;
 				}
 
-				if (ParseWholeBound(data, length, ref index, out var value) == false)
+				if (ParseWholeBound(data, length, ref index, isMin, out var value) == false)
 					return false;
 
 				if (isMin)
@@ -1112,6 +1115,9 @@ namespace Saesentsessis.Json.Schema.Compiler
 				if (index < length && data[index] == ',')
 					index++;
 			}
+
+			if (Hint.Unlikely(_unsignedLimits != 0))
+				return AddUnsignedNumber(openingBracket, index + 1, options, min, max, isNullable, out nodeIndex);
 
 			// Limits no number can meet
 			if ((options & JsonNumberOptions.MinBound) != 0 && (options & JsonNumberOptions.MaxBound) != 0 && min > max)
@@ -1127,9 +1133,29 @@ namespace Saesentsessis.Json.Schema.Compiler
 			return true;
 		}
 
+		// With a limit above the range of a long. No integer type of C# has that and negative numbers, so it needs a minimum that isn't one
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		private bool AddUnsignedNumber(int openingBracket, int end, JsonNumberOptions options, long min, long max, bool isNullable, out int nodeIndex)
+		{
+			var isMinUnsigned = (_unsignedLimits & JsonNumberOptions.MinBound) != 0;
+			var isMaxUnsigned = (_unsignedLimits & JsonNumberOptions.MaxBound) != 0;
+			_unsignedLimits = 0;
+
+			if (isMaxUnsigned == false || (options & JsonNumberOptions.MinBound) == 0 || (isMinUnsigned == false && min < 0) || (ulong)min > (ulong)max)
+			{
+				nodeIndex = NativeJsonSchema.InvalidNodeIndex;
+				JsonOperationResult.InvalidNumberDeclaration(openingBracket, out *Result.GetUnsafePtrWithoutChecks());
+				return false;
+			}
+
+			_index = end;
+			nodeIndex = GetOrAddNode(RuntimeJsonSchemaNode.CreateNumber((ulong)min, (ulong)max).WithNullable(isNullable));
+			return true;
+		}
+
 		// A limit of a whole number: at the '-' or the first digit
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
-		private bool ParseWholeBound(byte* data, int length, ref int index, out long value)
+		private bool ParseWholeBound(byte* data, int length, ref int index, bool isMin, out long value)
 		{
 			// Up to 7 digits and what follows them
 			if (Hint.Likely(length - index >= 8))
@@ -1146,12 +1172,12 @@ namespace Saesentsessis.Json.Schema.Compiler
 				}
 			}
 
-			index = ParseAnyWholeBound(index, out value);
+			index = ParseAnyWholeBound(index, isMin, out value);
 			return index >= 0;
 		}
 
 		[MethodImpl(MethodImplOptions.NoInlining)]
-		private int ParseAnyWholeBound(int index, out long value)
+		private int ParseAnyWholeBound(int index, bool isMin, out long value)
 		{
 			value = 0L;
 
@@ -1160,12 +1186,19 @@ namespace Saesentsessis.Json.Schema.Compiler
 			if (negative)
 				index++;
 
-			var digitCount = index < Length && (uint)(DataPtr[index] - '0') <= 9u
-				? Int64Parser.GetNumberLength(DataPtr + index, Length - index, negative)
-				: 0;
+			var isNumber = index < Length && (uint)(DataPtr[index] - '0') <= 9u;
+			var digitCount = isNumber ? Int64Parser.GetNumberLength(DataPtr + index, Length - index, negative) : 0;
 
 			if (digitCount == 0)
 			{
+				if (isNumber && negative == false &&
+				    JsonUnsignedNumbers<Utf8CodeUnits>.TryRead(DataPtr, Length, index, out digitCount, out var unsigned))
+				{
+					_unsignedLimits |= isMin ? JsonNumberOptions.MinBound : JsonNumberOptions.MaxBound;
+					value = (long)unsigned;
+					return index + digitCount;
+				}
+
 				JsonOperationResult.InvalidNumberDeclaration(index, out *Result.GetUnsafePtrWithoutChecks());
 				return -1;
 			}

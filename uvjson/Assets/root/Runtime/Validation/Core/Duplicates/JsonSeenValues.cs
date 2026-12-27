@@ -110,7 +110,7 @@ namespace Saesentsessis.Json.Schema.Validation.Core.Duplicates
 					isDuplicate = bits == null && ContainsText(data, length, start, value, set);
 					break;
 				case JsonSchemaType.Number:
-					value = ReadNumber(data, length, start, node->IsWholeNumber);
+					value = ReadNumber(data, length, start, node->IsLong, node->IsUnsigned);
 
 					if (bits != null)
 						value -= (ulong)node->MinLong;
@@ -329,7 +329,7 @@ namespace Saesentsessis.Json.Schema.Validation.Core.Duplicates
 		}
 
 		// Whole numbers as they are, decimals as the bits of their double
-		private static ulong ReadNumber(byte* data, int length, int index, bool isWhole)
+		private static ulong ReadNumber(byte* data, int length, int index, bool isLong, bool isUnsigned)
 		{
 			var units = default(TUnits);
 			var isNegative = units.Load(data, index) == '-';
@@ -337,10 +337,17 @@ namespace Saesentsessis.Json.Schema.Validation.Core.Duplicates
 			if (isNegative)
 				index++;
 
-			if (isWhole)
+			if (isLong)
 			{
 				var magnitude = units.ParseDigits(data, index, units.GetNumberLength(data, index, length - index, isNegative));
 				return (ulong)(isNegative ? -magnitude : magnitude);
+			}
+
+			if (Hint.Unlikely(isUnsigned))
+			{
+				// Only -0 has a sign
+				JsonUnsignedNumbers<TUnits>.TryRead(data, length, index, out _, out var unsigned);
+				return unsigned;
 			}
 
 			JsonDecimalParts parts;

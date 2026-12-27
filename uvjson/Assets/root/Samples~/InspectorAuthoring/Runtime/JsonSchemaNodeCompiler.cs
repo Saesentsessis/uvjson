@@ -76,8 +76,9 @@ namespace Saesentsessis.Json.Schema.Authoring
 					runtimeSchema = RuntimeJsonSchemaNode.CreateString(stringNode.Options, stringNode.MinLength, stringNode.MaxLength);
 					break;
 				case JsonNumberSchema numberNode:
-					runtimeSchema =
-						RuntimeJsonSchemaNode.CreateNumber(numberNode.Options, numberNode.Min, numberNode.Max);
+					runtimeSchema = numberNode.IsUnsigned
+						? RuntimeJsonSchemaNode.CreateNumber(UnsignedMin(numberNode), UnsignedMax(numberNode))
+						: RuntimeJsonSchemaNode.CreateNumber(numberNode.Options, numberNode.Min, numberNode.Max);
 					break;
 				case JsonArraySchema arraySchema:
 					return StepArray(arraySchema, ref sharedCtx, ref managedCtx);

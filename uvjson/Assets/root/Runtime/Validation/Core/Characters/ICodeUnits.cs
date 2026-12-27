@@ -1,4 +1,5 @@
 ﻿using Saesentsessis.Json.Schema.Results;
+using Unity.Burst.Intrinsics;
 using UnityEngine;
 
 namespace Saesentsessis.Json.Schema.Validation.Core.Characters
@@ -118,6 +119,9 @@ namespace Saesentsessis.Json.Schema.Validation.Core.Characters
 		/// becomes some byte that is no ASCII character of JSON's syntax, a digit or a letter.
 		/// </summary>
 		ulong LoadNarrow(byte* data, int index);
+
+		/// <summary>The same for 16 units. x86 only (0 elsewhere).</summary>
+		v128 LoadNarrow16(byte* data, int index);
 
 		/// <summary>
 		/// How many of the 16 units at <paramref name="index"/> (all readable) come before the first quote; 16 without one.

@@ -5,6 +5,16 @@ All notable changes to this package are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this package adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- Whole numbers up to the `ulong` limit: `#number(min: 0, max: 18446744073709551615)`. A `max` above `9223372036854775807` was an error before. The same
+  in the *Inspector Authoring* sample ("Unsigned"), and `[JsonRange]` takes `ulong` limits.
+- `RuntimeJsonSchemaNode.IsUnsigned`, `MinULong` and `MaxULong`, and the error codes `UnsignedNumberIsTooSmall` and `UnsignedNumberIsTooLarge`.
+
+### Changed
+- Schemas made from C# types accept every value of a `ulong` field. They rejected those above `9223372036854775807`.
+
 ## [0.1.1] - 2026-12-27
 
 ### Fixed

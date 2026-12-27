@@ -79,6 +79,16 @@ public static unsafe class NeonBench
 
 			fixed (byte* data = bytes)
 			{
+				// An older version may not know what the schema asks for
+				var all = variants;
+				variants = new List<(string Name, IBenchVariant Variant)>();
+
+				foreach (var variant in all)
+					if (Accepts(variant.Variant, kind, data, units, schema))
+						variants.Add(variant);
+					else
+						Debug.Log($"NEONBENCH without {variant.Name}: {name}");
+
 				var counts = new int[variants.Count];
 				var times = new double[variants.Count, Rounds];
 
@@ -107,6 +117,18 @@ public static unsafe class NeonBench
 					          $"{(samples[0] * 1e9).ToString("F0", System.Globalization.CultureInfo.InvariantCulture)}");
 				}
 			}
+		}
+	}
+
+	private static bool Accepts(IBenchVariant variant, int kind, byte* data, int units, string schema)
+	{
+		try
+		{
+			return variant.Run(kind, data, units, schema, 1);
+		}
+		catch (System.IO.InvalidDataException)
+		{
+			return false;
 		}
 	}
 

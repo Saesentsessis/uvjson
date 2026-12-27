@@ -113,6 +113,9 @@ namespace Saesentsessis.Tests.Editor.Json.Schema.CSharp
 		{
 			[JsonRange(0, 256)] public byte tooWide;
 			[JsonRange(-1, 5)] public uint belowZero;
+			[JsonRange(-1, 5)] public ulong belowZeroOfUlong;
+			[JsonRange(0, ulong.MaxValue)] public long aboveLong;
+			[JsonRange(0, 1e20)] public ulong aboveUlong;
 			[Range(0, 300)] public byte unityTooWide;
 			[Min(-1)] public ushort unityBelowZero;
 			[JsonRange(5, 1)] public int wrongWay;

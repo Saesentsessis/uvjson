@@ -629,7 +629,7 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 				return inner is AnyNode or NullableNode ? inner : new NullableNode { Inner = inner };
 			}
 
-			var kind = depth >= 4 ? 2 + random.Next(9) : random.Next(11);
+			var kind = depth >= 4 ? 2 + random.Next(10) : random.Next(12);
 
 			switch (kind)
 			{
@@ -668,6 +668,8 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 					return new LeafNode { Text = "#string(min: 2, max: 9)", Valid = r => RandomString(r, 1) };
 				case 9:
 					return new LeafNode { Text = "#string(empty: true, max: 6)", Valid = r => RandomString(r, 0) };
+				case 10:
+					return new LeafNode { Text = "#number(min: 3, max: 18446744073709551000)", Valid = RandomUnsigned };
 				default:
 					return new AnyNode();
 			}
@@ -683,6 +685,13 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 				1 => options | JsonValidationOptions.StringLengthInCodePoints,
 				_ => options | JsonValidationOptions.StringLengthInInputUnits
 			};
+		}
+
+		// Of any length, mostly within the limits
+		private static string RandomUnsigned(Random random)
+		{
+			var value = (ulong)random.Next(1 << 30) << 34 | (ulong)random.Next(1 << 30) << 4 | (uint)random.Next(16);
+			return (random.Next(50) == 0 ? ulong.MaxValue : value >> random.Next(random.Next(2) == 0 ? 4 : 61)).ToString(CultureInfo.InvariantCulture);
 		}
 
 		private static string RandomString(Random random, int minPieces)

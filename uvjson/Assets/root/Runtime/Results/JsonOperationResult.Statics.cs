@@ -65,6 +65,8 @@ namespace Saesentsessis.Json.Schema.Results
 				{ (ushort)JsonOperationError.WholeNumberIsOutOfBounds, "Error while parsing number: Whole number doesn't fit in 64 bits." },
 				{ (ushort)JsonOperationError.WholeNumberIsTooSmall, "Error while parsing number: Whole number must be greater than or equal to " },
 				{ (ushort)JsonOperationError.WholeNumberIsTooLarge, "Error while parsing number: Whole number must be less than or equal to " },
+				{ (ushort)JsonOperationError.UnsignedNumberIsTooSmall, "Error while parsing number: Whole number must be greater than or equal to " },
+				{ (ushort)JsonOperationError.UnsignedNumberIsTooLarge, "Error while parsing number: Whole number must be less than or equal to " },
 				{ (ushort)JsonOperationError.DecimalNumberIsOutOfBounds, "Decimal number is too large for a 64-bit floating point value (about 1.8e308)." },
 				{ (ushort)JsonOperationError.DecimalNumberIsTooSmall, "Error while parsing number: Decimal number must be greater than or equal to " },
 				{ (ushort)JsonOperationError.DecimalNumberIsTooLarge, "Error while parsing number: Decimal number must be less than or equal to " },

@@ -78,8 +78,13 @@ namespace Saesentsessis.Json.Schema.Validation.Core.Validators
 				}
 			}
 
-			if (node->IsWholeNumber == false)
-				return ParseDecimal(data, length, index, next, node, negative, result);
+			// Only a number that isn't a long is tested again
+			if (node->IsLong == false)
+			{
+				return Hint.Unlikely(node->IsUnsigned)
+					? ParseUnsigned(data, length, index, next, node, negative, result)
+					: ParseDecimal(data, length, index, next, node, negative, result);
+			}
 
 			// GetNumberLength expects a digit at the pointer
 			if (negative && JsonScanner<TUnits>.IsDigit(default(TUnits).Load(data, index)) == false)
@@ -140,6 +145,54 @@ namespace Saesentsessis.Json.Schema.Validation.Core.Validators
 			}
 
 			return true;
+		}
+
+		/// <summary>A whole number against a node with limits that a <c>long</c> can't hold.</summary>
+		/// <remarks>The next one has the same parameters, so that it is reached by a jump, without a stack frame here.</remarks>
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		private static int ParseUnsigned(byte* data, int length, int index, int next, RuntimeJsonSchemaNode* node,
+			bool negative, JsonOperationResult* result)
+		{
+			if (Hint.Likely((negative == false) & (length - index >= JsonUnsignedNumbers<TUnits>.WindowUnits)))
+			{
+				var isValid = JsonUnsignedNumbers<TUnits>.TryReadWindow(data, index, out var digits, out var value);
+
+				// Both limits at once: below the minimum it wraps to more than the range has
+				if (Hint.Likely(isValid & (value - node->MinULong <= node->MaxULong - node->MinULong)))
+					return index + digits;
+			}
+
+			return CheckUnsigned(data, length, index, next, node, negative, result);
+		}
+
+		// The same for every number: near the end of the input, and those that fail
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		private static int CheckUnsigned(byte* data, int length, int index, int next, RuntimeJsonSchemaNode* node,
+			bool negative, JsonOperationResult* result)
+		{
+			if (negative && JsonScanner<TUnits>.IsDigit(default(TUnits).Load(data, index)) == false)
+			{
+				JsonOperationResult.InvalidIntegerPart(index, out *result);
+				return -1;
+			}
+
+			if (JsonUnsignedNumbers<TUnits>.TryRead(data, length, index, out var digits, out var value) == false)
+				return RejectWholeNumber(data, index, result);
+
+			// -0 is 0
+			if (value < node->MinULong || (negative && value != 0))
+			{
+				JsonOperationResult.UnsignedNumberIsTooSmall(index + digits, node->MinULong, out *result);
+				return -1;
+			}
+
+			if (value > node->MaxULong)
+			{
+				JsonOperationResult.UnsignedNumberIsTooLarge(index + digits, node->MaxULong, out *result);
+				return -1;
+			}
+
+			return index + digits;
 		}
 
 		/// <summary>A decimal number at <paramref name="index"/>, sign already consumed.</summary>

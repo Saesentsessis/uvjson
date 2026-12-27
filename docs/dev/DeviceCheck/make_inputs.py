@@ -1,5 +1,5 @@
 import json,random,sys,os,struct
-W=sys.argv[1]; root="M:/Unity/Projects/uvjson/"; R=random.Random(7); SIZE=400_000
+W=sys.argv[1]; root="M:/Unity/Projects/uvjson/"; R=random.Random(7); U=random.Random(64); SIZE=400_000
 rd=lambda p: open(root+p,encoding="utf-8-sig").read()
 D="uvjson/Assets/Data/"; E="External/simdjson-data/jsonexamples/"
 rec=rd(D+"Monkey.json").strip(); assert rec[0]=="["
@@ -19,6 +19,12 @@ m=rd(D+"Monkey.uvjsonschema"); mk=rep(rec)
 docs={
 "monkey":(m,mk),"pretty":(m,json.dumps(json.loads(mk),indent=2,ensure_ascii=False)),
 "int64":("[ #number ]",rep(rd(D+"Int64_array_x1024_full_range.json"))),
+"int64limits":("[ #number(min: -9223372036854775807, max: 9223372036854775806) ]",rep(rd(D+"Int64_array_x1024_full_range.json"))),
+"uint64":("[ #number(min: 0, max: 18446744073709551615) ]",build(lambda:str(U.getrandbits(64)))),
+"smalllimits":("[ #number(min: 0, max: 99999) ]",build(lambda:str(U.randint(0,9999)))),
+"smalluint":("[ #number(min: 0, max: 18446744073709551615) ]",build(lambda:str(U.randint(0,9999)))),
+"mixedlimits":("[ #number(min: 0, max: 999999999999999999) ]",build(lambda:str(U.randrange(10**U.randint(1,18))))),
+"mixeduint":("[ #number(min: 0, max: 18446744073709551615) ]",build(lambda:str(U.randrange(10**U.randint(1,18))))),
 "smallints":("[ #number ]",build(lambda:str(R.randint(0,9999)))),
 "decimals":("[ #decimal ]",build(lambda:repr(R.uniform(-1e6,1e6)))),
 "decimallimits":("[ #decimal(min: -1e6, max: 1e6) ]",build(lambda:repr(R.uniform(-1e6,1e6)))),

@@ -277,7 +277,7 @@ A schema is JSON with a tag in place of each value. The most used ones:
 |---|---|
 | `#bool` | `true` or `false` |
 | `#string`, `#string(min: 3, max: 32)` | a string that isn't empty, with a length within the limits |
-| `#number`, `#number(min: 0, max: 100)` | a whole number that fits in a `long`, within the limits |
+| `#number`, `#number(min: 0, max: 100)` | a whole number that fits in a `long`, within the limits. With a `max` above that, one that fits in a `ulong` |
 | `#decimal`, `#decimal(min: -1.5)` | any number that fits in a `double`, within the limits |
 | `#any` | any value |
 | `#nullable #string` | the same as what follows it, or `null` |

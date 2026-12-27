@@ -91,7 +91,7 @@ error. The baked one is made in the Editor, where the class is whole. So there i
 | `[assembly: JsonSchema(typeof(Document<ShopConfig>))]` | assembly | the same for a closed generic type, or a type you can't edit |
 | `[JsonOptional]` | field | the key can be missing |
 | `[JsonNullable]` | field | the value can be `null` |
-| `[JsonRange(min, max)]` | number, or list of them | limits, both included. Has a `long` and a `double` form |
+| `[JsonRange(min, max)]` | number, or list of them | limits, both included. Has a `long`, a `ulong` and a `double` form |
 | `[JsonLength(min, max)]` | string, or list of them | limits on the string's length |
 | `[JsonUnique]`, `[JsonUnique("id")]` | list, array | `#unique`, `#unique(id)` |
 
@@ -111,7 +111,7 @@ base classes included. Every object is `#flexible`: unknown keys are allowed. Ev
 |---|---|
 | `sbyte` … `uint`, `char` | `#number` with the limits of the type. `char` is a number in `JsonUtility` |
 | `long` | `#number` |
-| `ulong` | `#number(min: 0)`. Values above 9,223,372,036,854,775,807 are rejected, because `#number` is a `long` |
+| `ulong` | `#number(min: 0, max: 18446744073709551615)` |
 | `float` | `#decimal` within ±3.4028235677973e38, the largest that still rounds to a finite `float` |
 | `double` | `#decimal` |
 | `bool` | `#bool` |
@@ -263,7 +263,7 @@ Answered on 2026-12-26:
 - No generating in the player, only baked schemas.
 - The baked asset is deleted after the build. A menu command rebuilds the schemas and reports, without writing files.
 - An enum field is a number within the limits of its underlying type. Whether the value is declared isn't checked for now.
-- `ulong` goes up to the `long` limit, and there is no switch that forbids unknown keys. `[JsonSchema(Strict = true)]` could come later, to
+- A `ulong` has its full range since 2026-12-27. There is no switch that forbids unknown keys. `[JsonSchema(Strict = true)]` could come later, to
   find misspelled optional keys, which now pass without a message.
 
 ## Known limits

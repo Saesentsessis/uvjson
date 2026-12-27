@@ -22,5 +22,19 @@ namespace Saesentsessis.Editor.Json.Schema.Authoring
 
 			EditorGUI.EndProperty();
 		}
+
+		/// <summary>The same for a <c>long</c> that holds the bits of a <c>ulong</c>.</summary>
+		public static void UnsignedInteger(Rect rect, SerializedProperty property)
+		{
+			var label = EditorGUI.BeginProperty(rect, new GUIContent(property.displayName, property.tooltip), property);
+
+			EditorGUI.BeginChangeCheck();
+			var text = EditorGUI.DelayedTextField(rect, label, unchecked((ulong)property.longValue).ToString(CultureInfo.InvariantCulture));
+
+			if (EditorGUI.EndChangeCheck() && ulong.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value))
+				property.longValue = unchecked((long)value);
+
+			EditorGUI.EndProperty();
+		}
 	}
 }

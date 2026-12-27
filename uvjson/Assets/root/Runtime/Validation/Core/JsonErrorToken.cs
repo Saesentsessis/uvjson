@@ -86,6 +86,8 @@ namespace Saesentsessis.Json.Schema.Validation.Core
 				case JsonOperationError.WholeNumberIsTooSmall:
 				case JsonOperationError.WholeNumberIsTooLarge:
 				case JsonOperationError.WholeNumberIsOutOfBounds:
+				case JsonOperationError.UnsignedNumberIsTooSmall:
+				case JsonOperationError.UnsignedNumberIsTooLarge:
 				case JsonOperationError.DecimalNumberIsOutOfBounds:
 				case JsonOperationError.DecimalNumberIsTooSmall:
 				case JsonOperationError.DecimalNumberIsTooLarge:

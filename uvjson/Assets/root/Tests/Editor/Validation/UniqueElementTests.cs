@@ -40,6 +40,14 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 		// Null is a value like any other
 		[TestCase("#unique [ #nullable #bool ]", "[true,null,false]", -1)]
 		[TestCase("#unique [ #nullable #bool ]", "[null, null]", 7)]
+		[TestCase("#unique [ #number(min: 0, max: 18446744073709551615) ]", "[18446744073709551615,1,18446744073709551614,0]", -1)]
+		[TestCase("#unique [ #number(min: 0, max: 18446744073709551615) ]", "[18446744073709551615,1,18446744073709551615]", 24)]
+		[TestCase("#unique [ #number(min: 0, max: 18446744073709551615) ]", "[0,9223372036854775808,-0]", 23)]
+		[TestCase("#unique [ #nullable #number(min: 0, max: 18446744073709551615) ]", "[18446744073709551615,null,0,null]", 29)]
+		// Few possible values
+		[TestCase("#unique [ #number(min: 18446744073709551552, max: 18446744073709551615) ]", "[18446744073709551615,18446744073709551552,18446744073709551553]", -1)]
+		[TestCase("#unique [ #number(min: 18446744073709551552, max: 18446744073709551615) ]", "[18446744073709551552,18446744073709551615,18446744073709551552]", 43)]
+		[TestCase("#unique [ #number(min: 9223372036854775800, max: 9223372036854775810) ]", "[9223372036854775807,9223372036854775808,9223372036854775807]", 41)]
 		[TestCase("#unique [ #nullable #number ]", "[null,1,0,-1]", -1)]
 		[TestCase("#unique [ #nullable #number ]", "[0,null,1,null]", 10)]
 		[TestCase("#unique [ #nullable #number ]", "[0,null,1,0]", 10)]
@@ -80,6 +88,7 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 
 		[TestCase("#unique(id) [ { \"id\": #number, \"n\": #number } ]", "[{\"id\":1,\"n\":5},{\"id\":2,\"n\":5}]", -1)]
 		[TestCase("#unique(id) [ { \"id\": #number, \"n\": #number } ]", "[{\"id\":1,\"n\":5},{\"n\":6,\"id\" : 1}]", 30)]
+		[TestCase("#unique(id) [ { \"id\": #number(min: 0, max: 18446744073709551615) } ]", "[{\"id\":18446744073709551615},{\"id\":1},{\"id\":18446744073709551615}]", 44)]
 		[TestCase("#unique(n) [ { \"id\": #number, \"n\": #decimal } ]", "[{\"id\":1,\"n\":5},{\"id\":2,\"n\":5.0}]", 28)]
 		[TestCase("#unique(\"item id\") [ { \"item id\": #string } ]", "[{\"item id\":\"a\"},{\"item id\":\"\\u0061\"}]", 28)]
 		[TestCase("#unique(id) [ { \"id\": #string } ]", "[{\"\\u0069d\":\"a\"},{\"id\":\"a\"}]", 23)]

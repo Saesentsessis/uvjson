@@ -24,7 +24,7 @@ described here.
 |---|---|
 | [`#bool`](#values) | `true` or `false` |
 | [`#string`](#strings) | A string that isn't empty |
-| [`#number`](#numbers) | A whole number that fits in a `long` |
+| [`#number`](#numbers) | A whole number that fits in a `long`, or in a `ulong` if its limits say so |
 | [`#decimal`](#numbers) | Any number that fits in a `double` |
 | [`#any`](#values) | Any value, `null` too |
 | [`#nullable`](#null) | What follows it, or `null` |
@@ -83,10 +83,12 @@ A string outside its limits fails with `StringLengthOutOfRange`, whose message h
 |---|---|---|
 | `#number` | `5`, `-3`, `9223372036854775807` | `5.0`, `1e2`, `"5"`, `9223372036854775808` |
 | `#number(min: 0, max: 100)` | `0`, `100` | `-1`, `101` |
+| `#number(min: 0, max: 18446744073709551615)` | `0`, `18446744073709551615` | `-1`, `18446744073709551616` |
 | `#decimal` | `5`, `-0.25`, `1e2` | `"5"`, `1e400` |
 | `#decimal(min: -1.5)` | `-1.5`, `1000` | `-1.51` |
 
 - `min` and `max` are included, and either can be left out.
+- A `max` above `9223372036854775807` makes it a `ulong`, up to `18446744073709551615`. It needs a `min` of 0 or more then.
 - `#number` is for numbers written as whole ones. `5.0` and `1e2` have a fraction or an exponent and need `#decimal`.
 - Decimals are compared as `double`. One that misses a limit by less than about 1 part in 10<sup>14</sup> passes, because rounding can cause that much.
 
@@ -215,6 +217,7 @@ A file with an error doesn't become a schema, and the Console says why, with the
 | `#string(min: 3, empty: true)` | An empty string is shorter than 3 |
 | `#string(max: 0)` | Only `empty: true` allows a string without characters |
 | `#number(min: 5, max: 4)` | No number is in the range |
+| `#number(max: 9223372036854775808)` | A limit that only a `ulong` can hold needs a `min` of 0 or more |
 | `#number(min: 0.5)` | The limits of `#number` are whole numbers |
 | `#unique [ {} ]` | Objects can't be compared. Name a key. |
 | `#unique(a.b) [ { "a.b": #number } ]` | The name needs quotes: `#unique("a.b")` |

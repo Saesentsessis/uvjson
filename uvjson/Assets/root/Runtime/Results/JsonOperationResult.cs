@@ -45,7 +45,8 @@ namespace Saesentsessis.Json.Schema.Results
 		// The others need all of the metadata, and are always reported at the start of their token
 		private bool HasTokenOffset => ErrorCode is not (JsonOperationError.StreamOutOfRange or JsonOperationError.MissingRequiredFields or
 			JsonOperationError.StringLengthOutOfRange or JsonOperationError.WholeNumberIsTooSmall or
-			JsonOperationError.WholeNumberIsTooLarge or JsonOperationError.DecimalNumberIsTooSmall or
+			JsonOperationError.WholeNumberIsTooLarge or JsonOperationError.UnsignedNumberIsTooSmall or
+			JsonOperationError.UnsignedNumberIsTooLarge or JsonOperationError.DecimalNumberIsTooSmall or
 			JsonOperationError.DecimalNumberIsTooLarge);
 
 		/// <summary>
@@ -228,6 +229,12 @@ namespace Saesentsessis.Json.Schema.Results
 				case JsonOperationError.WholeNumberIsTooSmall:
 				case JsonOperationError.WholeNumberIsTooLarge:
 					result.Append(math.aslong(meta));
+					result.Add((byte)'.');
+					break;
+
+				case JsonOperationError.UnsignedNumberIsTooSmall:
+				case JsonOperationError.UnsignedNumberIsTooLarge:
+					result.Append(meta);
 					result.Add((byte)'.');
 					break;
 

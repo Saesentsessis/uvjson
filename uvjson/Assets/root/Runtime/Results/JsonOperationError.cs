@@ -56,6 +56,8 @@
 		DecimalNumberIsOutOfBounds			= 0x050a,
 		DecimalNumberIsTooSmall				= 0x050b,
 		DecimalNumberIsTooLarge				= 0x050c,
+		UnsignedNumberIsTooSmall			= 0x050d,
+		UnsignedNumberIsTooLarge			= 0x050e,
 		
 		// Literal parsing (0x0600-0x06FF range)
 		InvalidLiteral						= 0x0600,
