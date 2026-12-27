@@ -18,6 +18,11 @@ namespace Saesentsessis.Tests.Editor.Json.Schema.Authoring
 	/// The "Inspector Authoring" sample: schemas built through the Inspector's serialized properties compile to the
 	/// same runtime schema as the equivalent <c>.uvjsonschema</c> text.
 	/// </summary>
+#if UNITY_6000_6 && UNITY_EDITOR_LINUX
+	// Signal 11 in TypeTreeQueries::HasManagedReferences, called by SerializedProperty.stringValue, in most runs on GitHub. It takes all other
+	// tests down with it. Other versions pass there; 6000.7 passes on Windows. Try again without this on a newer 6000.6
+	[Ignore("The 6000.6 Editor crashes on Linux when a string next to a [SerializeReference] field is set.")]
+#endif
 	public partial class InspectorAuthoringTests
 	{
 		private readonly List<JsonSchemaDescriptorAsset> _assets = new();

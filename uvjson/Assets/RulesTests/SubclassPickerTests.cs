@@ -105,8 +105,16 @@ namespace Saesentsessis.Tests.Json.Schema.Rules
 			public Entry[] entries;
 		}
 
+		[Serializable]
+		public class Owner
+		{
+			[SerializeReference, SubclassPicker] public IPickable value;
+		}
+
 		private sealed class Holder : ScriptableObject, IPickable
 		{
+			// Without the attribute: nothing separates its elements
+			[SerializeReference] public Owner[] owners = Array.Empty<Owner>();
 			public Group[] groups = Array.Empty<Group>();
 			[SerializeReference, SubclassPicker] public IPickable[] items = Array.Empty<IPickable>();
 			[SerializeReference, SubclassPicker] public INestedPickable nested;
@@ -326,6 +334,22 @@ namespace Saesentsessis.Tests.Json.Schema.Rules
 			}
 
 			IEnumerable<IPickable> Values() => _holder.groups.SelectMany(group => group.entries).Select(entry => entry.value);
+		}
+
+		// A copy would land in both elements, and be made again on every redraw
+		[Test]
+		public void Unshare_FieldOfAnObjectThatIsInTheListTwice_ChangesNothing()
+		{
+			var owner = new Owner { value = new PickableZulu { number = 1 } };
+			_holder.owners = new[] { owner, owner };
+			using var serializedObject = new SerializedObject(_holder);
+			SerializedProperty value = serializedObject.FindProperty("owners.Array.data[1].value");
+			long id = value.managedReferenceId;
+
+			SubclassPickerDrawer.Unshare(value);
+
+			Assert.AreEqual(id, value.managedReferenceId);
+			Assert.IsFalse(serializedObject.hasModifiedProperties);
 		}
 
 		[Test]

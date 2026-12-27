@@ -117,6 +117,27 @@ namespace Saesentsessis.Editor.Json.Schema.Authoring
 		/// <remarks>EditorJsonUtility would lose references to objects that aren't saved.</remarks>
 		internal static object CopyOf(object value) => JsonUtility.FromJson(JsonUtility.ToJson(value), value.GetType());
 
+		// Whether an object around the field is the same in both elements, as in a list without a picker. Then there is only one field:
+		// a copy would land in both elements, and be made again on every redraw. The paths are the same for the last `common` characters
+		private static bool IsInSharedObject(SerializedObject target, string path, string otherPath, int common)
+		{
+			for (int dot = path.IndexOf('.', path.Length - common); dot >= 0; dot = path.IndexOf('.', dot + 1))
+			{
+				using SerializedProperty around = target.FindProperty(path.Substring(0, dot));
+
+				if (around == null || around.propertyType != SerializedPropertyType.ManagedReference)
+					continue;
+
+				using SerializedProperty other = target.FindProperty(otherPath.Substring(0, dot + otherPath.Length - path.Length));
+
+				if (other != null && other.propertyType == SerializedPropertyType.ManagedReference
+					&& other.managedReferenceId == around.managedReferenceId)
+					return true;
+			}
+
+			return false;
+		}
+
 		// "items.Array.data[2].value" is compared with "items.Array.data[0].value" and "items.Array.data[1].value"
 		private static bool IsShared(SerializedProperty property)
 		{
@@ -132,10 +153,12 @@ namespace Saesentsessis.Editor.Json.Schema.Authoring
 
 				for (int i = 0; i < index; i++)
 				{
-					using SerializedProperty other = property.serializedObject.FindProperty($"{path.Substring(0, number)}{i}{path.Substring(end)}");
+					string otherPath = $"{path.Substring(0, number)}{i}{path.Substring(end)}";
+					using SerializedProperty other = property.serializedObject.FindProperty(otherPath);
 
 					// An element with an object of another class can lack the field
-					if (other != null && other.propertyType == SerializedPropertyType.ManagedReference && other.managedReferenceId == id)
+					if (other != null && other.propertyType == SerializedPropertyType.ManagedReference && other.managedReferenceId == id
+						&& IsInSharedObject(property.serializedObject, path, otherPath, path.Length - end) == false)
 						return true;
 				}
 			}

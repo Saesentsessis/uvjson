@@ -16,7 +16,7 @@ namespace Saesentsessis.Json.Schema.Installer
     public static partial class Installer
     {
         public const string PackageId = "com.saesentsessis.uvjson";
-        public const string Version = "0.1.0";
+        public const string Version = "0.1.1";
 
         static Installer()
         {
