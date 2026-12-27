@@ -48,7 +48,10 @@ for spec in sys.argv[2:]:
     shutil.copytree(folder, target, ignore=shutil.ignore_patterns("*.meta"))
     for p in filter(None, patches.split(",")):
         patch(target, p)
-    shutil.copy(HERE + "/BenchVariant.cs.template", target + "/BenchVariant.cs")
+    template = open(HERE + "/BenchVariant.cs.template", encoding="utf-8-sig", newline="").read()
+    has_try_compile = os.path.exists(target + "/Schema/NativeJsonSchema.Compile.cs")
+    with open(target + "/BenchVariant.cs", "w", encoding="utf-8", newline="") as f:
+        f.write(("#define TRY_COMPILE\n" if has_try_compile else "") + template)
     for base, _, files in os.walk(target):
         for f in files:
             path = os.path.join(base, f)

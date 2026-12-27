@@ -183,6 +183,20 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 			CollectionAssert.AreEquivalent(new[] { "first", "second" }, KeysOf(in schema.RuntimeSchema));
 		}
 
+		// Two pairs of nodes, and names with the same hash
+		[Test]
+		public void Symbols_TellNamesWithTheSameHashApart()
+		{
+			var symbols = ImportSymbols("{ \"a\": #anchor(email) [ #number ], \"b\": #anchor(qutebzyb) [ #bool ] }").Symbols;
+			var schema = AssetDatabase.LoadAssetAtPath<JsonSchemaDataBlob>(AssetPath).RuntimeSchema;
+
+			foreach (var (key, name) in new[] { (0, "email"), (1, "qutebzyb") })
+			{
+				Assert.IsTrue(symbols.NodeToRangeMap.TryGetValue(schema.Properties[key].NodeIndex, out var range));
+				Assert.AreEqual(name, Encoding.UTF8.GetString(symbols.Get(range).ToArray()));
+			}
+		}
+
 		[Test]
 		public void Symbols_WithoutNames_AreThereToo()
 		{

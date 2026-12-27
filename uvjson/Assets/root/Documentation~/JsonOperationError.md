@@ -51,7 +51,7 @@ An example is a document, or a document against a schema. All examples are check
 | `InvalidUnicodeEscapeCharacter` | 0x0403 | Four hex digits have to follow `\u`. | `"\u00g0"` |
 | `UnescapedControlCharacter` | 0x0404 | A character below U+0020, such as a line break, has to be escaped. | |
 | `InvalidUtf8Sequence` | 0x0405 | The bytes aren't valid UTF-8. | |
-| `LoneSurrogate` | 0x0406 | Half of a surrogate pair in UTF-16. | |
+| `LoneSurrogate` | 0x0406 | Half of a surrogate pair in UTF-16, in a document or in the text of a schema for [TryCompile](NativeJsonSchema.md#schemas-from-text). | |
 | `LoneSurrogateEscape` | 0x0407 | The same as an escape. | `"\ud800"` |
 | `StringLengthOutOfRange` | 0x0408 | The string is shorter or longer than its limits. | `"abc"` against `#string(max: 2)` |
 

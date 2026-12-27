@@ -73,6 +73,18 @@ namespace Saesentsessis.Json.Schema.Results
 			return new JsonOperationResult(ErrorCode, characterIndex, (ushort)tokenLength, metadata);
 		}
 
+		/// <summary>With another value in the low half of the metadata.</summary>
+		internal JsonOperationResult WithMetadata(uint metadata)
+		{
+			return new JsonOperationResult(ErrorCode, CharacterIndex, TokenLength, ErrorMetadata & 0xFFFF_FFFF_0000_0000ul | metadata);
+		}
+
+		/// <summary>For an input that starts with units the compiler didn't get.</summary>
+		internal JsonOperationResult MovedBy(int units)
+		{
+			return new JsonOperationResult(ErrorCode, CharacterIndex + units, TokenLength, ErrorMetadata);
+		}
+
 		/// <summary>
 		/// The faulty token, as a slice of the input that was validated. Empty if there is none (see
 		/// <see cref="TokenLength"/>).

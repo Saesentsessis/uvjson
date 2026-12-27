@@ -160,6 +160,19 @@ namespace Saesentsessis.Tests.Editor.Json.Schema
 			AssertValid("Main", "[1]");
 		}
 
+		// "email" and "qutebzyb" have the same hash
+		[Test]
+		public void ReferenceName_WithTheHashOfAnAnchor_IsAnotherFile()
+		{
+			Import("Target", "#number");
+			Import("Main", "{ \"a\": #anchor(email) #bool, \"b\": #ref(qutebzyb), \"c\": #ref(email) }");
+			CollectionAssert.AreEqual(new[] { "qutebzyb" }, Aliases("Main"));
+			Assign("Main", ("qutebzyb", "Target"));
+
+			AssertValid("Main", "{\"a\":true,\"b\":1,\"c\":false}");
+			AssertInvalid("Main", "{\"a\":true,\"b\":true,\"c\":false}");
+		}
+
 		[Test]
 		public void References_ThroughSeveralFiles()
 		{

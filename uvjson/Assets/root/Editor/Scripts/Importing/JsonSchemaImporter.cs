@@ -19,7 +19,7 @@ using UnityEngine.Pool;
 namespace Saesentsessis.Editor.Json.Schema.Importing
 {
 	[BurstCompile]
-	[ScriptedImporter(15, "uvjsonschema")]
+	[ScriptedImporter(16, "uvjsonschema")]
 	public class JsonSchemaImporter : ScriptedImporter
 	{
 		private const int TrailingByteOffset = 8;
@@ -277,11 +277,13 @@ namespace Saesentsessis.Editor.Json.Schema.Importing
 				return false;
 
 			// Names belong to one file: this one starts with those of its references, and adds its own anchors
-			importContext.AnchorHashToNodeIndexMap.Clear();
+			importContext.ClearNames();
 
 			foreach (var reference in importer.references)
-				importContext.AnchorHashToNodeIndexMap[StringUtils.CalculateFNV1aHash(reference.alias.AsSpan())] =
-					files[GuidOf(reference)];
+			{
+				var name = importContext.Tables.Names.GetOrAdd(ref importContext.Names, Encoding.UTF8.GetBytes(reference.alias));
+				importContext.Tables.Names.NodeOf(name) = files[GuidOf(reference)];
+			}
 
 			importContext.OperationResult.Value = default;
 			NativeJsonSchema.Traverse(text, ref importContext);
@@ -296,7 +298,7 @@ namespace Saesentsessis.Editor.Json.Schema.Importing
 			}
 
 			if (symbolsContext.IsCreated)
-				AppendSymbols(text, in tags, importContext.AnchorHashToNodeIndexMap, ref symbolsContext);
+				AppendSymbols(text, in tags, ref importContext, ref symbolsContext);
 
 			rootNodeIndex = importContext.Nodes.Length - 1;
 			return true;
@@ -390,52 +392,40 @@ namespace Saesentsessis.Editor.Json.Schema.Importing
 		}
 
 		// Names of nodes only: the schema itself has the text of its keys
-		private static void AppendSymbols(NativeArray<byte> text, in FileTags tags, NativeHashMap<int, int> anchorHashToNodeIndexMap,
+		private static void AppendSymbols(NativeArray<byte> text, in FileTags tags, ref NativeJsonSchema.ImportContext importContext,
 			ref SymbolsContext symbolsContext)
 		{
-			AppendNames(in text, in tags.Anchors, ref symbolsContext);
-			AppendNames(in text, in tags.References, ref symbolsContext);
-
-			AppendNodeNames(in text, in tags.Anchors, in anchorHashToNodeIndexMap, ref symbolsContext);
-			AppendNodeNames(in text, in tags.References, in anchorHashToNodeIndexMap, ref symbolsContext);
+			AppendNames(in text, in tags.Anchors, ref importContext, ref symbolsContext);
+			AppendNames(in text, in tags.References, ref importContext, ref symbolsContext);
 		}
 
 		// A node can have several names, because equal nodes are stored once: the first one stays
-		[BurstCompile(DisableSafetyChecks = true)]
-		private static unsafe void AppendNodeNames(in NativeArray<byte> text, in UnsafeList<RangeInt> names,
-			in NativeHashMap<int, int> anchorHashToNodeIndexMap, ref SymbolsContext symbolsContext)
+		private static unsafe void AppendNames(in NativeArray<byte> text, in UnsafeList<RangeInt> ranges,
+			ref NativeJsonSchema.ImportContext importContext, ref SymbolsContext symbolsContext)
 		{
 			var textPtr = (byte*)text.GetUnsafeReadOnlyPtr();
 
-			foreach (var range in names)
+			foreach (var range in ranges)
 			{
-				var hash = StringUtils.CalculateFNV1aHash(new ReadOnlySpan<byte>(textPtr + range.start, range.length));
+				var name = symbolsContext.Names.GetOrAdd(ref symbolsContext.Text, textPtr + range.start, range.length);
+				var nameInFile = importContext.Tables.Names.GetOrAdd(ref importContext.Names, textPtr + range.start, range.length);
+				var nodeIndex = importContext.Tables.Names.NodeOf(nameInFile);
 
-				if (anchorHashToNodeIndexMap.TryGetValue(hash, out var nodeIndex) && nodeIndex >= 0 &&
-				    symbolsContext.NamedNodes.Add(nodeIndex))
-					symbolsContext.NodeNames.Add(new int2(nodeIndex, hash));
-			}
-		}
-
-		[BurstCompile(DisableSafetyChecks = true)]
-		private static unsafe void AppendNames(in NativeArray<byte> text, in UnsafeList<RangeInt> names, ref SymbolsContext context)
-		{
-			var textPtr = (byte*)text.GetUnsafeReadOnlyPtr();
-
-			foreach (var range in names)
-			{
-				var name = new ReadOnlySpan<byte>(textPtr + range.start, range.length);
-				context.Append(textPtr + range.start, range.length, StringUtils.CalculateFNV1aHash(name));
+				if (nodeIndex >= 0 && symbolsContext.NamedNodes.Add(nodeIndex))
+					symbolsContext.NodeNames.Add(new int2(nodeIndex, name));
 			}
 		}
 
 		private static unsafe void PushDataBlob(ref SymbolsContext symbolsContext, JsonSchemaSymbolsDataBlob blob)
 		{
-			ref var ranges = ref symbolsContext.Ranges;
 			ref var nodeNames = ref symbolsContext.NodeNames;
+			var ranges = new UnsafeList<RangeInt>(symbolsContext.Names.Count, Allocator.Temp);
+
+			for (var i = 0; i < symbolsContext.Names.Count; i++)
+				ranges.Add(new RangeInt(symbolsContext.Names[i].KeyOffset, symbolsContext.Names[i].KeyLength));
 
 			var text = new UnsafeList<byte>(symbolsContext.Text.Length, Allocator.TempJob);
-			SchemaTextCompactor.Compact(symbolsContext.Text.GetUnsafePtr(), ref ranges, ref text);
+			SchemaTextCompactor.Compact((byte*)symbolsContext.Text.GetUnsafePtr(), ref ranges, ref text);
 
 			var rangesByteSize = (long)ranges.Length * sizeof(RangeInt);
 			var nodeNamesByteSize = (long)nodeNames.Length * sizeof(int2);
@@ -459,24 +449,31 @@ namespace Saesentsessis.Editor.Json.Schema.Importing
 			}
 
 			text.Dispose();
+			ranges.Dispose();
 
 			blob.InjectData(data);
 		}
 		
 		// Those to names that the file doesn't declare itself
-		[BurstCompile(DisableSafetyChecks = true)]
-		private static void FindReferencesToOtherFiles(in NativeArray<byte> text, in FileTags tags, ref UnsafeList<RangeInt> result)
+		private static unsafe void FindReferencesToOtherFiles(in NativeArray<byte> text, in FileTags tags, ref UnsafeList<RangeInt> result)
 		{
-			using var anchorSet = new UnsafeHashSet<int>(tags.Anchors.Length, Allocator.Temp);
+			var textPtr = (byte*)text.GetUnsafeReadOnlyPtr();
+			var names = new SchemaKeyTable(tags.Anchors.Length, Allocator.Temp);
+			var nameText = new NativeList<byte>(64, Allocator.Temp);
 
 			foreach (var range in tags.Anchors)
-				anchorSet.Add(StringUtils.CalculateFNV1aHash(text.AsReadOnlySpan().Slice(range.start, range.length)));
+				names.GetOrAdd(ref nameText, textPtr + range.start, range.length);
+
+			var anchorCount = names.Count;
 
 			foreach (var range in tags.References)
 			{
-				if (anchorSet.Contains(StringUtils.CalculateFNV1aHash(text.AsReadOnlySpan().Slice(range.start, range.length))) == false)
+				if (names.GetOrAdd(ref nameText, textPtr + range.start, range.length) >= anchorCount)
 					result.Add(range);
 			}
+
+			names.Dispose();
+			nameText.Dispose();
 		}
 
 		private static void SyncDependencies(IList<EditorSchemaDependency> dependencies, HashSet<string> aliases)
@@ -607,48 +604,31 @@ namespace Saesentsessis.Editor.Json.Schema.Importing
 
 		private struct SymbolsContext : IDisposable
 		{
-			public UnsafeText Text;
-			public UnsafeList<RangeInt> Ranges;
-			public UnsafeHashSet<int> RangeHashes;
+			// Of all files
+			public SchemaKeyTable Names;
+			public NativeList<byte> Text;
 
-			// Node index and the hash of its name
+			// Node index and the index of its name
 			public UnsafeList<int2> NodeNames;
 			public UnsafeHashSet<int> NamedNodes;
 
 			public bool IsCreated => Text.IsCreated;
 
-			public SymbolsContext(int textCapacity, int rangesCapacity, Allocator allocator)
+			public SymbolsContext(int textCapacity, int nameCapacity, Allocator allocator)
 			{
-				Text = new UnsafeText(textCapacity, allocator);
-				Ranges = new UnsafeList<RangeInt>(rangesCapacity, allocator);
-				RangeHashes = new UnsafeHashSet<int>(rangesCapacity, allocator);
-				NodeNames = new UnsafeList<int2>(rangesCapacity, allocator);
-				NamedNodes = new UnsafeHashSet<int>(rangesCapacity, allocator);
-			}
-
-			/// <summary>Unless a name with that hash is here already.</summary>
-			public unsafe void Append(byte* name, int length, int hash)
-			{
-				if (RangeHashes.Add(hash) == false)
-					return;
-
-				var textLength = Text.Length;
-
-				if (Text.Capacity < textLength + length)
-					Text.Capacity = math.max(Text.Capacity * 2, textLength + length);
-
-				// Only now: growing the text moves it
-				UnsafeUtility.MemCpy(Text.GetUnsafePtr() + textLength, name, length);
-				Text.Length += length;
-
-				Ranges.Add(new RangeInt(textLength, length));
+				Names = new SchemaKeyTable(nameCapacity, allocator);
+				Text = new NativeList<byte>(textCapacity, allocator);
+				NodeNames = new UnsafeList<int2>(nameCapacity, allocator);
+				NamedNodes = new UnsafeHashSet<int>(nameCapacity, allocator);
 			}
 
 			public void Dispose()
 			{
+				if (IsCreated == false)
+					return;
+
+				Names.Dispose();
 				Text.Dispose();
-				Ranges.Dispose();
-				RangeHashes.Dispose();
 				NodeNames.Dispose();
 				NamedNodes.Dispose();
 			}

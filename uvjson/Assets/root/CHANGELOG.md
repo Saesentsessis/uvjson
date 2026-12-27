@@ -5,9 +5,13 @@ All notable changes to this package are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this package adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-27
 
 ### Added
+- `NativeJsonSchema.TryCompile`: makes a schema from UTF-8 or UTF-16 text while the game runs, without an asset. Errors in the text come back as a
+  `JsonOperationResult`.
+- `JsonValidator.ScheduleUtf8`, `ScheduleUtf16`, `ScheduleSchemaUtf8` and `ScheduleSchemaUtf16`: validate a `NativeArray<byte>`, an array, a `string` or a part of
+  one (`ReadOnlyMemory`) in a job, without unsafe code. Arrays and strings aren't copied but pinned, and released by a second job.
 - Whole numbers up to the `ulong` limit: `#number(min: 0, max: 18446744073709551615)`. A `max` above `9223372036854775807` was an error before. The same
   in the *Inspector Authoring* sample ("Unsigned"), and `[JsonRange]` takes `ulong` limits.
 - `RuntimeJsonSchemaNode.IsUnsigned`, `MinULong` and `MaxULong`, and the error codes `UnsignedNumberIsTooSmall` and `UnsignedNumberIsTooLarge`.
@@ -16,7 +20,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Schemas made from C# types accept every value of a `ulong` field. They rejected those above `9223372036854775807`.
 - Whole numbers with limits, such as every `int` field of a schema made from a C# type, are checked faster: UTF-8 text up to twice as fast on a PC, and
   mostly by 15 to 35% on phones.
+- `RuntimeJsonSchemaNode.MinLong` and `MaxLong` are the smallest and the largest `long` if the limit isn't set. They were whatever the schema's compiler left there, mostly 0.
+- Schemas in which many references lead to other references are compiled much faster: 16,000 in a row took 1.7 s on a PC, now 2 ms.
+- The README: easier to read, with more examples of schemas.
 - The stored form of compiled schemas. Unity imports the schemas in a project again by itself; an AssetBundle with schemas has to be built again.
+
+### Fixed
+- Two different names in the `#anchor`s and `#ref`s of a schema could be taken for the same one, which is very unlikely (for 100 names 1 in about
+  860,000). They were told apart by a 32-bit hash; now by their text.
 
 ## [0.1.1] - 2026-12-27
 

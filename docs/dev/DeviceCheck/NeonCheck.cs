@@ -49,6 +49,7 @@ public sealed class NeonCheck : MonoBehaviour
 			Run();
 			BakedCheck.Run();
 			BatchCheck.Time();
+			ScheduleCheck.Time();
 
 			if (Resources.Load<TextAsset>("bench") != null)
 				NeonBench.Run();
@@ -70,6 +71,7 @@ public sealed class NeonCheck : MonoBehaviour
 		          $"{SystemInfo.processorType}, {SystemInfo.operatingSystem}");
 
 		CheckSchemas(schemaCases);
+		ScheduleCheck.CheckText(schemaCases);
 
 		var schemas = new List<NativeJsonSchema>();
 
@@ -94,6 +96,7 @@ public sealed class NeonCheck : MonoBehaviour
 		}
 
 		BatchCheck.Run(cases, schemas);
+		ScheduleCheck.Run(cases, schemas);
 
 		foreach (var schema in schemas)
 			schema.Dispose();
@@ -193,16 +196,9 @@ public sealed class NeonCheck : MonoBehaviour
 
 	private static NativeJsonSchema Compile(byte[] bytes)
 	{
-		// The schema compiler reads up to 8 bytes past the text
-		using var buffer = new NativeArray<byte>(bytes.Length + 8, Allocator.TempJob);
-		NativeArray<byte>.Copy(bytes, buffer, bytes.Length);
-
-		using var nodes = new NativeList<RuntimeJsonSchemaNode>(0, Allocator.TempJob);
-		using var properties = new NativeList<RuntimeJsonSchemaProperty>(0, Allocator.TempJob);
-		using var keys = new NativeList<byte>(0, Allocator.TempJob);
-		using var anchors = new NativeHashMap<int, int>(0, Allocator.TempJob);
-
-		return new NativeJsonSchema(buffer.GetSubArray(0, bytes.Length), nodes, properties, keys, anchors, Allocator.Persistent);
+		return NativeJsonSchema.TryCompile(bytes, Allocator.Persistent, out var schema, out var result)
+			? schema
+			: throw new InvalidDataException(result.ToString(bytes));
 	}
 
 	private static string Describe(in Case c)

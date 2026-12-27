@@ -87,6 +87,7 @@ slow cores of both. A single row can move by 5%, on the A78 by 15%, only because
 |---|---|---|
 | Finding names inside other names with a suffix sort | 1.8 MB schema: 4.6 ms against 0.5 | 2026-12-25 |
 | `NativeHashMap`s, an allocation and a sort per object | 1.8 MB schema: 11.3 ms against 5.3 with tables that are kept | 2026-12-25 |
+| Starting the compiler with `IJob.Run`, with a `[NoAlias]` pointer to the job, or on a local copy of the job | 1.5 MB schema: 4.4 ms, all three the same, against 3.6 with a plain pointer | 2026-12-27 |
 
 ## Considered, not built
 

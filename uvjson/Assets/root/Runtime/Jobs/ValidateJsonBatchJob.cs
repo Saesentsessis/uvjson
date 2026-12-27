@@ -106,18 +106,9 @@ namespace Saesentsessis.Json.Schema.Jobs
 
 			for (var i = 0; i < count; i++)
 			{
-				var needsSeenValues = (Options & JsonValidationOptions.RejectDuplicateKeys) != 0;
-
-				if (payloads[i].HasSchema)
-				{
-					var needs = payloads[i].Needs;
-					needsSeenValues = needs.NeedsSeenValues;
-					scratchWords = math.max(scratchWords, JsonValidationContext.ScratchWordsFor(needs, maxDepth));
-				}
-
-				// Every key, element, object and array takes at least one unit, so a short document can't need all of it
-				if (needsSeenValues)
-					seenCapacity = math.max(seenCapacity, math.min(payloads[i].Length, maxSeenCapacity));
+				payloads[i].GetNeeds(Options, maxDepth, maxSeenCapacity, out var words, out var seen);
+				scratchWords = math.max(scratchWords, words);
+				seenCapacity = math.max(seenCapacity, seen);
 			}
 
 			if (_context.IsCreated && scratchWords <= _context.ScratchWords && seenCapacity <= _context.SeenCapacity)

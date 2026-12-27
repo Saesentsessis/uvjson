@@ -29,6 +29,12 @@ namespace Saesentsessis.Json.Schema.Compiler
 			_count = 0;
 		}
 
+		public void Clear()
+		{
+			_count = 0;
+			UnsafeUtility.MemClear(_slots.Ptr, (long)_slots.Length * sizeof(ulong));
+		}
+
 		public void Dispose() => _slots.Dispose();
 
 		[MethodImpl(MethodImplOptions.AggressiveInlining)]
