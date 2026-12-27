@@ -9,6 +9,8 @@
 [![Stars](https://img.shields.io/github/stars/Saesentsessis/uvjson 'Stars')](https://github.com/Saesentsessis/uvjson/stargazers)
 [![License](https://img.shields.io/github/license/Saesentsessis/uvjson?label=License&labelColor=333A41)](https://github.com/Saesentsessis/uvjson/blob/main/LICENSE)
 
+![A schema next to a JSON document whose maxPlayers is 128, and the error message: whole number must be less than or equal to 64](https://raw.githubusercontent.com/Saesentsessis/uvjson/main/resources/images/Banner.png)
+
 </div>
 
 **UVJSON** tells you whether JSON is valid and whether it matches a schema, before you deserialize it. It is compiled with
@@ -296,6 +298,9 @@ To make a schema for a generic type, or for a type that you can't edit, put the 
 
 - The window `Window > Saesentsessis > uvjson > Schemas from C#` lists all marked types with their schemas or errors. You can also
   save a schema there as a `.uvjsonschema` file. That file is a copy and doesn't change when your class changes.
+
+  ![The window: a list of marked types, one of them with an error, and the schema of ShopConfig in colour](https://raw.githubusercontent.com/Saesentsessis/uvjson/main/resources/images/SchemasFromCSharpWindow.png)
+
 - The menu command `Tools > Saesentsessis > uvjson > Rebuild Schemas` makes all schemas again and logs the errors to the Console.
 - In CI, call `JsonSchemasMenu.Rebuild()`. It does the same as the menu command, and returns `false` if a type has an error.
 
