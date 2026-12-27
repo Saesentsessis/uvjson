@@ -40,9 +40,11 @@ namespace Saesentsessis.Json.Schema
 		
 		// Number fields
 		[FieldOffset(2)] private readonly byte _numberOptions;
+		/// <summary>Of a whole number that isn't <see cref="IsUnsigned"/>. The smallest <c>long</c> without a minimum.</summary>
 		[FieldOffset(8)] public readonly long MinLong;
 		[FieldOffset(8)] public readonly ulong MinULong;
 		[FieldOffset(8)] public readonly double MinDouble;
+		/// <summary>Of a whole number that isn't <see cref="IsUnsigned"/>. The largest <c>long</c> without a maximum.</summary>
 		[FieldOffset(16)] public readonly long MaxLong;
 		[FieldOffset(16)] public readonly ulong MaxULong;
 		[FieldOffset(16)] public readonly double MaxDouble;
@@ -115,8 +117,10 @@ namespace Saesentsessis.Json.Schema
 			this = default;
 			Type = JsonSchemaType.Number;
 			_numberOptions = OptionBits(options);
-			MinLong = min;
-			MaxLong = max;
+
+			// So that one comparison checks both limits, whichever are set
+			MinLong = HasMinBound ? min : long.MinValue;
+			MaxLong = HasMaxBound ? max : long.MaxValue;
 		}
 
 		private RuntimeJsonSchemaNode(ulong min, ulong max)

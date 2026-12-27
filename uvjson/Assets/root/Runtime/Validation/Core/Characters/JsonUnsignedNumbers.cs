@@ -6,7 +6,7 @@ using Unity.Mathematics;
 namespace Saesentsessis.Json.Schema.Validation.Core.Characters
 {
 	/// <summary>
-	/// Reads whole numbers as a <c>ulong</c>. False if there are too many digits, or a zero with more digits after it. The unit at the
+	/// Reads the digits of whole numbers as a <c>ulong</c>. False if there are too many digits, or a zero with more digits after it. The unit at the
 	/// index has to be a digit.
 	/// </summary>
 	/// <remarks>

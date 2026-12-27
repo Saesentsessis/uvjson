@@ -79,6 +79,10 @@ docs["uniquestrings"]=("#unique [ #string ]",J([word(10) for _ in range(3000)]))
 docs["uniquenumbers"]=("#unique [ #number ]",J(R.sample(range(10**6),3000)))
 docs["uniqueid"]=('#unique(id) [ { "id": #string, "n": #number } ]',J([{"id":f"item{i:05}","n":R.randint(0,99999)} for i in range(3000)]))
 docs["uniqueshort"]=("[ #unique [ #string ] ]",build(lambda:J([word(R.randint(4,12)) for _ in range(10)])))
+# The fields of a C# class: int, short, byte and long, with the limits their types give them
+IK={"id":(-2**31,2**31-1,99999),"level":(0,255,99),"score":(-2**31,2**31-1,10**7),"x":(-32768,32767,-999),"y":(-32768,32767,-999),"coins":(-2**31,2**31-1,5000),"time":(-2**63,2**63-1,1900000000000)}
+docs["intrecords"]=("[ #flexible { "+", ".join(f'"{k}": #number(min: {a}, max: {b})' for k,(a,b,_) in IK.items())+" } ]",
+    build(lambda:J({k:U.randint(0,m) if m>0 else U.randint(m,-m) for k,(_,_,m) in IK.items()})))
 for n in ("twitter","citm_catalog","canada"): docs[n]=("#flexible {}",rd(E+n+".json"))
 # Schemas to compile: without a schema of their own
 def records(n):

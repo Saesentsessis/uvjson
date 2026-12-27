@@ -1,0 +1,1473 @@
+﻿using System;
+using System.Runtime.CompilerServices;
+using Saesentsessis.Json.Schema.Runtime;
+using Saesentsessis.Json.Schema.Utils;
+using Saesentsessis.Json.Schema.Validation.Core;
+using Unity.Burst;
+using Unity.Burst.CompilerServices;
+using Unity.Collections;
+using Unity.Collections.LowLevel.Unsafe;
+using Unity.Jobs;
+using Unity.Mathematics;
+using UnityEngine;
+#if UNITY_6000_0_OR_NEWER == false
+using EntityId = System.Int32;
+#endif
+
+namespace Saesentsessis.Json.Schema.Jobs
+{
+	// ToDo: refactor this job from recursive parser to a stack based one.
+	[BurstCompile(DisableSafetyChecks = true)]
+	public unsafe partial struct ParseJsonSchemaJob : IJob
+	{
+		#region Constants
+		
+		private const int ScopeDepthLimit = 64;
+
+		/// <summary>
+		/// <see cref="RuntimeJsonSchemaNode.UniquePropertyIndex"/> without a key. Below it, until the references are resolved:
+		/// this minus 1 minus the key's offset in <see cref="Keys"/>.
+		/// </summary>
+		private const int NoUniqueKey = -1;
+
+		const ulong SevenSymbolMask = 0x00FFFFFFFFFFFFFF;
+		const ulong SixSymbolMask = 0x0000FFFFFFFFFFFF;
+		const ulong FiveSymbolMask = 0x000000FFFFFFFFFF;
+			
+		// 'a'(0x61), 'n'(0x6E), 'c'(0x63), 'h'(0x68), 'o'(0x6F), 'r'(0x72), '('(0x28)
+		const ulong AnchorMagic = 0x0028726F68636E61;
+		// 'b'(0x62), 'o'(0x6F), 'o'(0x6F), 'l'(0x6C)
+		const uint BoolMagic = 0x6C6F6F62;
+		// 'd'(0x64), 'e'(0x65), 'c'(0x63), 'i'(0x69), 'm'(0x6D), 'a'(0x61), 'l'(0x6C),
+		const ulong DecimalMagic = 0x006C616D69636564;
+		// 'f'(0x66), 'l'(0x6C), 'e'(0x65), 'x'(0x78), 'i'(0x69), 'b'(0x62), 'l'(0x6C), 'e'(0x65)
+		const ulong FlexibleMagic = 0x656C626978656C66;
+		// 'n'(0x6E), 'u'(0x75), 'l'(0x6C), 'l'(0x6C)
+		const uint NullMagic = 0x6C6C756E;
+		// 'n'(0x6E), 'u'(0x75), 'm'(0x6D), 'b'(0x62), 'e'(0x65), 'r'(0x72)
+		const ulong NumberMagic = 0x00007265626D756E;
+		// 'o'(0x6F), 'p'(0x70), 't'(0x74), 'i'(0x69), 'o'(0x6F), 'n'(0x6E), 'a'(0x61), 'l'(0x6C)
+		const ulong OptionalMagic = 0x6C616E6F6974706F;
+		// 'r'(0x72), 'e'(0x65), 'f'(0x66), '('(0x28)
+		const uint RefMagic = 0x28666572;
+		// 's'(0x73), 't'(0x74), 'r'(0x72), 'i'(0x69), 'n'(0x6E), 'g'(0x67)
+		const ulong StringMagic = 0x0000676E69727473;
+		// 'u'(0x75), 'n'(0x6E), 'i'(0x69), 'q'(0x71), 'u'(0x75), 'e'(0x65)
+		const ulong UniqueMagic = 0x0000657571696E75;
+		
+		// 'm'(0x6D), 'i'(0x69), 'n'(0x6E), ':'(0x3A)
+		const uint MinMagic = 0x3A6E696D;
+		// 'm'(0x6D), 'a'(0x61), 'x'(0x78), ':'(0x3A)
+		const uint MaxMagic = 0x3A78616D;
+		
+		// 'e'(0x65), 'm'(0x6D), 'p'(0x70), 't'(0x74), 'y'(0x79), ':'(0x3A)
+		const ulong EmptyMagic = 0x00003A7974706D65;
+		// 't'(0x74), 'r'(0x72), 'u'(0x75), 'e'(0x65) stored as Little-Endian ulong
+		const uint TrueMagic = 0x65757274;
+		// 'f'(0x66), 'a'(0x61), 'l'(0x6C), 's'(0x73) stored as Little-Endian ulong
+		const ulong FalseMagic = 0x00000065736C6166;
+		
+		#endregion
+		
+		[NativeDisableUnsafePtrRestriction]
+		[ReadOnly] public byte* DataPtr;
+		[ReadOnly] public int Length;
+		[WriteOnly] public NativeReference<JsonOperationResult> Result;
+
+		public NativeList<RuntimeJsonSchemaNode> Nodes;
+		public NativeList<RuntimeJsonSchemaProperty> Properties;
+		public NativeList<byte> Keys;
+		public NativeHashMap<int, int> AnchorHashToNodeIndexMap;
+
+		[NativeDisableUnsafePtrRestriction]
+		internal SchemaCompilerTables* Tables;
+
+		public NativeHashMap<int, int> LocalIdToNodeIndexMap;
+		public NativeHashMap<int, int> LocalIdToAnchorHashMap;
+		public NativeHashMap<int, RangeInt> RefHashToByteRange;
+		public NativeHashMap<FNV1aHash, int> ObjectHashToNodeIndexMap;
+		public NativeReference<int> LastUnresolvedId;
+
+		// Node index and the '#' of the #unique arrays added here: what they compare can only be checked at the end
+		private UnsafeList<int2> _uniqueArrays;
+
+		// Those of all objects being compiled, the innermost one's last
+		private UnsafeList<DeclaredProperty> _declared;
+		private int _nextUnresolvedId;
+
+		// Null once names with quotes made the positions wrong
+		[NativeDisableUnsafePtrRestriction] private JsonStructuralStream<Utf8CodeUnits>* _stream;
+		[NativeDisableUnsafePtrRestriction] private uint* _window;
+		[NativeDisableUnsafePtrRestriction] private uint* _nextToken;
+		[NativeDisableUnsafePtrRestriction] private uint* _tokensEnd;
+
+		// Methods that move it often work on a copy, which stays in a register
+		private int _index;
+		private int _depth;
+		
+		public void Execute()
+		{
+			// The positions of the text's tokens, a window at a time
+			var tail = stackalloc byte[JsonBlockReader<Utf8CodeUnits>.TailBufferBytes];
+			var window = stackalloc uint[JsonStructuralStream<Utf8CodeUnits>.WindowEntries + CommonPropertyTokens];
+			var stream = new JsonStructuralStream<Utf8CodeUnits>(DataPtr, Length, tail);
+
+			_stream = &stream;
+			_window = window;
+			_nextToken = window;
+			_tokensEnd = window;
+
+			_nextUnresolvedId = LastUnresolvedId.Value;
+			_uniqueArrays = new UnsafeList<int2>(4, Allocator.Temp);
+			_declared = new UnsafeList<DeclaredProperty>(64, Allocator.Temp);
+
+			if (ParseNode(out var rootIndex) && ParseEnd() && ResolveReferences() && ResolveUniqueArrays() &&
+			    ResolveNodeIndex(rootIndex, out rootIndex))
+				PlaceRootLast(rootIndex);
+			else
+				JsonErrorToken<Utf8CodeUnits>.Locate(DataPtr, Length, Result.GetUnsafePtrWithoutChecks(), true);
+
+			_uniqueArrays.Dispose();
+			_declared.Dispose();
+
+			// After a failure too: the maps already hold the ids given out
+			LastUnresolvedId.Value = _nextUnresolvedId;
+		}
+
+		private bool ParseEnd()
+		{
+			SkipWhitespaces();
+
+			if (_index >= Length)
+				return true;
+
+			JsonOperationResult.TrailingGarbage(_index, out *Result.GetUnsafePtrWithoutChecks());
+			return false;
+		}
+
+		// Everything that reads a compiled schema takes its last node as the root. The parsed root can be an earlier
+		// one: a reference, or a node equal to one that a referenced schema already added
+		private void PlaceRootLast(int rootIndex)
+		{
+			if (rootIndex == Nodes.Length - 1)
+				return;
+
+			var root = Nodes[rootIndex];
+			Nodes.Add(root);
+		}
+
+		private bool ResolveReferences()
+		{
+			var propertiesPtr = Properties.GetUnsafePtr();
+			
+			for (var propertyIndex = Properties.Length - 1; propertyIndex >= 0; propertyIndex--)
+			{
+				ref var property = ref propertiesPtr[propertyIndex];
+				
+				if (property.NodeIndex >= 0)
+					continue;
+
+				if (ResolveNodeIndex(property.NodeIndex, out var resolvedNodeIndex) == false)
+					return false;
+				
+				property = property.WithNodeIndex(resolvedNodeIndex);
+			}
+
+			var nodesPtr = Nodes.GetUnsafePtr();
+			
+			for (var nodeIndex = Nodes.Length - 1; nodeIndex >= 0; nodeIndex--)
+			{
+				ref var node = ref nodesPtr[nodeIndex];
+				
+				if (node.Type != JsonSchemaType.Array || node.ArrayElementSchemaIndex >= 0)
+					continue;
+
+				if (ResolveNodeIndex(node.ArrayElementSchemaIndex, out var resolvedNodeIndex) == false)
+					return false;
+
+				node = RuntimeJsonSchemaNode.CreateArray(resolvedNodeIndex, node.EnforceUniqueElements,
+					node.UniquePropertyIndex);
+			}
+
+			return true;
+		}
+
+		// The key of a #unique(key) array becomes the index of the element's property
+		private bool ResolveUniqueArrays()
+		{
+			foreach (var array in _uniqueArrays)
+			{
+				ref var node = ref Nodes.ElementAt(array.x);
+				ref var element = ref Nodes.ElementAt(node.ArrayElementSchemaIndex);
+
+				// Without a key, or an equal array has been resolved already
+				if (node.UniquePropertyIndex >= NoUniqueKey)
+				{
+					if (node.UniquePropertyIndex >= 0 ||
+					    (element.Type != JsonSchemaType.Object && element.Type != JsonSchemaType.Array))
+						continue;
+				}
+				else if (element.Type == JsonSchemaType.Object)
+				{
+					var index = FindUniqueProperty(element, NoUniqueKey - 1 - node.UniquePropertyIndex);
+
+					if (index >= 0)
+					{
+						node = RuntimeJsonSchemaNode.CreateArray(node.ArrayElementSchemaIndex, true, index);
+						continue;
+					}
+				}
+
+				JsonOperationResult.InvalidUniqueDeclaration(array.y, out *Result.GetUnsafePtrWithoutChecks());
+				return false;
+			}
+
+			return true;
+		}
+
+		// Among the properties of the object, or -1 if it isn't there or no number or string. Equal offsets mean the same key
+		private int FindUniqueProperty(in RuntimeJsonSchemaNode element, int keyOffset)
+		{
+			for (var i = element.RequiredPropertiesCount + element.OptionalPropertiesCount - 1; i >= 0; i--)
+			{
+				var property = Properties[element.PropertiesStartIndex + i];
+
+				if (property.KeyOffset == keyOffset)
+					return Nodes[property.NodeIndex].Type is JsonSchemaType.Number or JsonSchemaType.String ? i : -1;
+			}
+
+			return -1;
+		}
+
+		// Follows local ids (negative) to a node. An anchor can hold just another reference, so one step may not be
+		// enough, and references that only lead to each other never reach a node: that's an error, because the
+		// validators take a negative index as "any value"
+		private bool ResolveNodeIndex(int index, out int nodeIndex)
+		{
+			nodeIndex = index;
+
+			// Each local id is visited at most once unless they form a cycle
+			for (var steps = -_nextUnresolvedId; nodeIndex < 0 && steps >= 0; steps--)
+			{
+				if (LocalIdToNodeIndexMap.TryGetValue(nodeIndex, out var next) == false &&
+				    (LocalIdToAnchorHashMap.TryGetValue(nodeIndex, out var anchorHash) == false ||
+				     AnchorHashToNodeIndexMap.TryGetValue(anchorHash, out next) == false))
+					break;
+
+				nodeIndex = next;
+			}
+
+			if (nodeIndex >= 0)
+				return true;
+
+			RangeInt range = default;
+
+			if (LocalIdToAnchorHashMap.TryGetValue(nodeIndex, out var hash))
+				RefHashToByteRange.TryGetValue(hash, out range);
+
+			JsonOperationResult.FoundUnresolvedReference(range.start, range.length, out *Result.GetUnsafePtrWithoutChecks());
+			return false;
+		}
+
+		private bool ParseNode(out int index)
+		{
+			SkipWhitespaces();
+
+			if (_index >= Length)
+			{
+				index = NativeJsonSchema.InvalidNodeIndex;
+				JsonOperationResult.UnexpectedEndWhileParsingValue(_index, out *Result.GetUnsafePtrWithoutChecks());
+				return false;
+			}
+
+			switch (DataPtr[_index])
+			{
+				case (byte)'{':
+					return ParseObject(out index, false);
+				case (byte)'[':
+					return ParseArray(out index, -1, NoUniqueKey);
+				case (byte)'#':
+					return ParseDeclaration(out index);
+				default:
+					index = NativeJsonSchema.InvalidNodeIndex;
+					JsonOperationResult.InvalidDeclaration(_index, out *Result.GetUnsafePtrWithoutChecks());
+					return false;
+			}
+		}
+
+		private bool ParseDeclaration(out int index)
+		{
+			index = NativeJsonSchema.InvalidNodeIndex;
+			
+			// Consume hash symbol
+			_index++;
+			
+			// Ensure buffer holds at least 4 characters (minimal hash-prepended declaration) 
+			if (_index + 4 > Length)
+			{
+				JsonOperationResult.UnexpectedEndWhileParsingDeclaration(_index, out *Result.GetUnsafePtrWithoutChecks());
+				return false;
+			}
+			
+			var c = LoadChunk();
+			
+			switch ((byte)c)
+			{
+				case 0x61: // 'a'
+					if ((c & SevenSymbolMask) == AnchorMagic)
+					{
+						_index += 7;
+						return ParseAnchorDeclaration(out index);
+					}
+					break;
+
+				case 0x62: // 'b'
+					if ((uint)c == BoolMagic)
+					{
+						_index += 4;
+						index = GetOrAddNode(RuntimeJsonSchemaNode.Boolean);
+						return true;
+					}
+					break;
+
+				case 0x64: // 'd'
+					if ((c & SevenSymbolMask) == DecimalMagic)
+					{
+						_index += 7;
+						return ParseDecimalDeclaration(out index);
+					}
+					break;
+				
+				case 0x66: // 'f'
+					if (c == FlexibleMagic)
+					{
+						_index += 8;
+						SkipWhitespaces();
+
+						if (_index < Length && DataPtr[_index] == '{')
+							return ParseObject(out index, true);
+						
+						JsonOperationResult.ValueIsNotAnObject(_index, out *Result.GetUnsafePtrWithoutChecks());
+						return false;
+					}
+					break;
+
+				case 0x6E: // 'n' (Collides for 'null' and 'number', we check both)
+					if ((uint)c == NullMagic)
+					{
+						_index += 4;
+						index = GetOrAddNode(RuntimeJsonSchemaNode.Null);
+						return true;
+					}
+					
+					if ((c & SixSymbolMask) == NumberMagic)
+					{
+						_index += 6;
+						return ParseNumberDeclaration(out index);
+					}
+					break;
+
+				case 0x72: // 'r'
+					if ((uint)c == RefMagic)
+					{
+						_index += 4;
+						return ParseReferenceDeclaration(out index);
+					}
+					break;
+
+				case 0x73: // 's'
+					if ((c & SixSymbolMask) == StringMagic)
+					{
+						_index += 6;
+						return ParseStringDeclaration(out index);
+					}
+					break;
+
+				case 0x75: // 'u'
+					if ((c & SixSymbolMask) == UniqueMagic)
+					{
+						_index += 6;
+						return ParseUniqueDeclaration(out index);
+					}
+					break;
+			}
+
+			// Unrecognized declaration
+			JsonOperationResult.InvalidDeclaration(_index, out *Result.GetUnsafePtrWithoutChecks());
+			return false;
+		}
+		
+		private struct DeclaredProperty
+		{
+			public RuntimeJsonSchemaProperty Property;
+			public int Key;
+			public int PreviousOwner;
+			public bool IsOptional;
+		}
+
+		private bool ParseObject(out int nodeIndex, bool flexible)
+		{
+			nodeIndex = NativeJsonSchema.InvalidNodeIndex;
+
+			if (_depth + 1 >= ScopeDepthLimit)
+			{
+				JsonOperationResult.ScopeDepthLimitExceeded(_index, ScopeDepthLimit, out *Result.GetUnsafePtrWithoutChecks());
+				return false;
+			}
+
+			// Consume opening bracket
+			_index++;
+			SkipWhitespaces();
+
+			if (_index >= Length)
+			{
+				JsonOperationResult.InvalidObjectSchema(_index, out *Result.GetUnsafePtrWithoutChecks());
+				return false;
+			}
+
+			// Empty object is valid declaration
+			if (DataPtr[_index] == (byte)'}')
+			{
+				_index++;
+				nodeIndex = GetOrAddNode(RuntimeJsonSchemaNode.CreateObject(0, 0, 0, flexible));
+				return true;
+			}
+
+			var firstDeclared = _declared.Length;
+
+			_depth++;
+			var isParsed = ParseProperties(Tables->NextObject());
+			_depth--;
+
+			// After a failure too: the tables are used for other files
+			for (var i = firstDeclared; i < _declared.Length; i++)
+				Tables->SetKeyOwner(_declared.Ptr[i].Key, _declared.Ptr[i].PreviousOwner);
+
+			if (isParsed)
+				nodeIndex = GetOrAddObject(_declared.Ptr + firstDeclared, _declared.Length - firstDeclared, flexible);
+
+			_declared.Length = firstDeclared;
+			return isParsed;
+		}
+
+		// From the first key up to and including the closing bracket
+		private bool ParseProperties(int objectId)
+		{
+			var data = DataPtr;
+			var length = Length;
+			var index = _index;
+
+			while (true)
+			{
+				if (ParseCommonProperties(data, ref index, objectId) == false)
+					return false;
+
+				index = SkipWhitespaces(data, length, index);
+
+				if (index >= length)
+					break;
+
+				var isOptional = data[index] == (byte)'#';
+
+				if (isOptional)
+				{
+					index++;
+
+					if (index + 8 > length || *(ulong*)(data + index) != OptionalMagic)
+					{
+						JsonOperationResult.InvalidOptionalDeclaration(index, out *Result.GetUnsafePtrWithoutChecks());
+						return false;
+					}
+
+					index = SkipWhitespaces(data, length, index + 8);
+				}
+
+				if (ExtractKey(data, length, ref index, out var range, out var isPlain) == false ||
+				    DeclareKey(data, range, isPlain, isOptional, objectId) == false)
+					return false;
+
+				var declared = _declared.Length - 1;
+
+				index = SkipWhitespaces(data, length, index);
+
+				if (index >= length || data[index] != (byte)':')
+				{
+					JsonOperationResult.ExpectedColon(index, index < length ? (char)data[index] : '\0', out *Result.GetUnsafePtrWithoutChecks());
+					return false;
+				}
+
+				// Consume ':'
+				_index = index + 1;
+
+				if (ParseNode(out var propertyNodeIndex) == false)
+					return false;
+
+				ref var property = ref _declared.Ptr[declared].Property;
+				property = property.WithNodeIndex(propertyNodeIndex);
+
+				index = SkipWhitespaces(data, length, _index);
+
+				if (index >= length)
+					break;
+
+				if (data[index] == (byte)',')
+				{
+					index++;
+					continue;
+				}
+
+				if (data[index] == (byte)'}')
+				{
+					_index = index + 1;
+					return true;
+				}
+
+				JsonOperationResult.InvalidObjectContinuation(index, (char)data[index], out *Result.GetUnsafePtrWithoutChecks());
+				return false;
+			}
+
+			JsonOperationResult.UnexpectedEndWhileParsingObject(index, out *Result.GetUnsafePtrWithoutChecks());
+			return false;
+		}
+
+		/// <summary>The most tokens a property has that <see cref="ParseCommonProperties"/> reads, and the one after it.</summary>
+		private const int CommonPropertyTokens = 12;
+
+		/// <summary>
+		/// Reads properties like <c>"key": #string,</c> and <c>"key": #number(min: 0, max: 9),</c> from the positions of their
+		/// tokens, up to the first one that is anything else or the last one of the object. <paramref name="index"/> moves to it.
+		/// </summary>
+		private bool ParseCommonProperties(byte* data, ref int index, int objectId)
+		{
+			if (_stream == null)
+				return true;
+
+			var token = _nextToken;
+			var tokensEnd = _tokensEnd;
+			var start = index;
+
+			// Past what was read without them
+			while (true)
+			{
+				while (token < tokensEnd && (*token & Position) < (uint)start)
+					token++;
+
+				if (token < tokensEnd)
+					break;
+
+				tokensEnd = _stream->Refill(_window);
+				token = _window;
+
+				if (token == tokensEnd)
+					break;
+			}
+
+			while (true)
+			{
+				if (tokensEnd - token < CommonPropertyTokens)
+				{
+					var remaining = (int)(tokensEnd - token);
+
+					for (var i = 0; i < remaining; i++)
+						_window[i] = token[i];
+
+					token = _window;
+					tokensEnd = _stream->Refill(_window + remaining);
+
+					if (tokensEnd - token < CommonPropertyTokens)
+						break;
+				}
+
+				var opening = (int)(token[0] & Position);
+				var colon = (int)(token[1] & Position);
+				var value = (int)(token[2] & Position);
+
+				// Everything below is before that
+				if ((token[9] & Position) + 8 > (uint)Length)
+					break;
+
+				// Between two tokens there is only whitespace, but one that began before "start" can go on after it
+				if ((opening != start && JsonScanner<Utf8CodeUnits>.IsWhitespace(data[start]) == false) |
+				    data[opening] != '"' | data[colon] != ':' | data[colon - 1] != '"')
+					break;
+
+				var range = new RangeInt(opening + 1, colon - opening - 2);
+
+				if (IsPlainKey(data + range.start, range.length) == false)
+					break;
+
+				var declaration = *(ulong*)(data + value);
+				RuntimeJsonSchemaNode node;
+				int end;
+				int used;
+
+				if (declaration == NumberWithLimitsMagic)
+				{
+					var minIndex = (int)(token[4] & Position);
+					var maxIndex = (int)(token[8] & Position);
+
+					if (*(uint*)(data + value + 8) != MinMagic | data[token[5] & Position] != ',' |
+					    *(uint*)(data + (token[6] & Position)) != MaxMagic ||
+					    ReadShortLimit(data, minIndex, out var min, out var minEnd) == false ||
+					    ReadShortLimit(data, maxIndex, out var max, out var maxEnd) == false ||
+					    (minEnd != (int)(token[5] & Position) && JsonScanner<Utf8CodeUnits>.IsWhitespace(data[minEnd]) == false) ||
+					    data[maxEnd] != ')' | min > max)
+						break;
+
+					node = RuntimeJsonSchemaNode.CreateNumber(JsonNumberOptions.WholeNumber | JsonNumberOptions.InRange, min, max);
+					end = maxEnd + 1;
+					used = 9;
+				}
+				else
+				{
+					used = 3;
+
+					if ((declaration & 0x00FF_FFFF_FFFF_FFFFul) == ('#' | StringMagic << 8))
+					{
+						node = RuntimeJsonSchemaNode.CreateString(0, 0, 0);
+						end = value + 7;
+					}
+					else if ((declaration & 0x00FF_FFFF_FFFF_FFFFul) == ('#' | NumberMagic << 8))
+					{
+						node = RuntimeJsonSchemaNode.CreateNumber(JsonNumberOptions.WholeNumber, 0L, 0L);
+						end = value + 7;
+					}
+					else if ((declaration & 0x0000_00FF_FFFF_FFFFul) == ('#' | (ulong)BoolMagic << 8))
+					{
+						node = RuntimeJsonSchemaNode.Boolean;
+						end = value + 5;
+					}
+					else
+					{
+						break;
+					}
+				}
+
+				var next = (int)(token[used] & Position);
+
+				if (data[next] != ',' || (end != next && JsonScanner<Utf8CodeUnits>.IsWhitespace(data[end]) == false))
+					break;
+
+				if (DeclareKey(data, range, true, false, objectId) == false)
+					return false;
+
+				ref var property = ref _declared.Ptr[_declared.Length - 1].Property;
+				property = property.WithNodeIndex(GetOrAddNode(node));
+
+				token += used + 1;
+				start = next + 1;
+			}
+
+			_nextToken = token;
+			_tokensEnd = tokensEnd;
+			index = start;
+			return true;
+		}
+
+		private const uint Position = JsonStructuralStream<Utf8CodeUnits>.PositionMask;
+
+		// "#number("
+		private const ulong NumberWithLimitsMagic = 0x28_7265626D756E_23;
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		private static bool IsPlainKey(byte* text, int length)
+		{
+			if (length <= 0)
+				return false;
+
+			var others = 0ul;
+
+			for (; length > 8; length -= 8, text += 8)
+				others |= NarrowText.NotPlainBytes(*(ulong*)text) | NarrowText.BytesEqualTo(*(ulong*)text, (byte)'"');
+
+			var last = *(ulong*)text;
+			others |= (NarrowText.NotPlainBytes(last) | NarrowText.BytesEqualTo(last, (byte)'"')) << (64 - 8 * length);
+
+			return others == 0;
+		}
+
+		// Up to 7 digits
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		private static bool ReadShortLimit(byte* data, int index, out long value, out int end)
+		{
+			var chunk = *(ulong*)(data + index);
+			var digitCount = math.tzcnt(Int64Parser.NonDigitMaskUtf8(chunk)) >> 3;
+
+			value = (long)Int64Parser.Parse8Digits((chunk & 0x0F0F_0F0F_0F0F_0F0Ful) << (64 - 8 * digitCount));
+			end = index + digitCount;
+			return (uint)(digitCount - 1) < 7u & ((byte)chunk != '0' | digitCount == 1);
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		private bool DeclareKey(byte* data, RangeInt range, bool isPlain, bool isOptional, int objectId)
+		{
+			var key = GetOrAddKey(data + range.start, range.length, isPlain);
+			var owner = Tables->SetKeyOwner(key, objectId);
+
+			if (Hint.Unlikely(owner == objectId))
+			{
+				// At the opening quote, as for a duplicate key in a document
+				JsonOperationResult.DuplicatePropertyDeclaration(range.start - 1, out *Result.GetUnsafePtrWithoutChecks());
+				return false;
+			}
+
+			_declared.Add(new DeclaredProperty
+			{
+				Property = Tables->Keys[key],
+				Key = key,
+				PreviousOwner = owner,
+				IsOptional = isOptional
+			});
+
+			return true;
+		}
+
+		// Objects with the same keys and values share a node, whatever the order of their keys. The properties themselves
+		// stay in declaration order (required ones first): documents usually list keys in that order, and the two-stage
+		// validator tries the property after the last one matched before searching
+		private int GetOrAddObject(DeclaredProperty* declared, int count, bool flexible)
+		{
+			var requiredSum = 0ul;
+			var optionalSum = 0ul;
+			var optionalCount = 0;
+
+			// A sum doesn't depend on the order
+			for (var i = 0; i < count; i++)
+			{
+				var mixed = Mix((ulong)(uint)declared[i].Property.KeyOffset << 32 | (uint)declared[i].Property.NodeIndex);
+				var isOptional = declared[i].IsOptional;
+
+				requiredSum += isOptional ? 0ul : mixed;
+				optionalSum += isOptional ? mixed : 0ul;
+				optionalCount += isOptional ? 1 : 0;
+			}
+
+			var hash = new FNV1aHash(Mix(Mix(requiredSum + (ulong)(count - optionalCount)) ^ optionalSum + (ulong)optionalCount) +
+			                         (flexible ? 1ul : 0ul));
+
+			if (ObjectHashToNodeIndexMap.TryGetValue(hash, out var nodeIndex))
+				return nodeIndex;
+
+			var start = Properties.Length;
+
+			if (Properties.Capacity - start < count)
+				Properties.SetCapacity(math.max(Properties.Capacity * 2, start + count));
+
+			Properties.ResizeUninitialized(start + count);
+
+			var required = Properties.GetUnsafePtr() + start;
+			var optional = required + count - optionalCount;
+
+			for (var i = 0; i < count; i++)
+			{
+				if (declared[i].IsOptional)
+					*optional++ = declared[i].Property;
+				else
+					*required++ = declared[i].Property;
+			}
+
+			nodeIndex = Nodes.Length;
+			Nodes.Add(RuntimeJsonSchemaNode.CreateObject(start, count - optionalCount, optionalCount, flexible));
+			ObjectHashToNodeIndexMap.Add(hash, nodeIndex);
+
+			return nodeIndex;
+		}
+
+		private static ulong Mix(ulong value)
+		{
+			value = (value ^ value >> 32) * 0xD6E8_FEB8_6659_FD93ul;
+			value = (value ^ value >> 32) * 0xD6E8_FEB8_6659_FD93ul;
+			return value ^ value >> 32;
+		}
+
+		// The schema stores the key without its escapes. Equal keys have the same index
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		private int GetOrAddKey(byte* text, int length, bool isPlain)
+		{
+			return Hint.Likely(isPlain) ? Tables->Keys.GetOrAdd(ref Keys, text, length) : GetOrAddDecodedKey(text, length);
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		private int GetOrAddDecodedKey(byte* text, int length)
+		{
+			// Never longer than with the escapes
+			var decoded = new UnsafeList<byte>(length, Allocator.Temp);
+			var reader = new JsonKeyReader<Utf8CodeUnits>(text, 0, length);
+
+			for (var c = reader.Next(); c >= 0; c = reader.Next())
+				decoded.AddNoResize((byte)c);
+
+			var key = Tables->Keys.GetOrAdd(ref Keys, decoded.Ptr, decoded.Length);
+
+			decoded.Dispose();
+			return key;
+		}
+
+		/// <summary>The key whose opening quote is expected at <paramref name="index"/>, which moves past the closing one.</summary>
+		/// <param name="range">Without the quotes.</param>
+		/// <param name="isPlain">The key has nothing to decode.</param>
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		private bool ExtractKey(byte* data, int length, ref int index, out RangeInt range, out bool isPlain)
+		{
+			// Almost every key ends here. Any other one is read again below, which finds the errors too
+			if (Hint.Likely(index < length && data[index] == '"'))
+			{
+				for (var chunkIndex = index + 1; length - chunkIndex >= 8; chunkIndex += 8)
+				{
+					var chunk = *(ulong*)(data + chunkIndex);
+					var quotes = NarrowText.BytesEqualTo(chunk, (byte)'"');
+					var others = NarrowText.NotPlainBytes(chunk);
+
+					if ((quotes | others) == 0)
+						continue;
+
+					// No quote before the first other character
+					if (quotes == 0 || (others & (quotes ^ (quotes - 1))) != 0)
+						break;
+
+					var quote = chunkIndex + (math.tzcnt(quotes) >> 3);
+
+					isPlain = true;
+					range = new RangeInt(index + 1, quote - index - 1);
+					index = quote + 1;
+					return true;
+				}
+			}
+
+			isPlain = false;
+
+			var end = ExtractAnyKey(index);
+			range = new RangeInt(index + 1, end - index - 2);
+			index = end;
+			return end >= 0;
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		private int ExtractAnyKey(int index)
+		{
+			if (index >= Length)
+			{
+				JsonOperationResult.UnexpectedEndWhileParsingKey(index, out *Result.GetUnsafePtrWithoutChecks());
+				return -1;
+			}
+
+			if (DataPtr[index] != '\"')
+			{
+				JsonOperationResult.ExpectedObjectKey(index, (char)DataPtr[index], out *Result.GetUnsafePtrWithoutChecks());
+				return -1;
+			}
+
+			return JsonSchemaLeaves<Utf8CodeUnits>.SkipKey(DataPtr, Length, index, Result.GetUnsafePtrWithoutChecks());
+		}
+
+		// #unique [ ... ] or #unique(key) [ { ... } ]
+		private bool ParseUniqueDeclaration(out int nodeIndex)
+		{
+			nodeIndex = NativeJsonSchema.InvalidNodeIndex;
+
+			var start = _index - 7;
+			var key = NoUniqueKey;
+
+			SkipWhitespaces();
+
+			if (_index < Length && DataPtr[_index] == '(')
+			{
+				_index++;
+
+				if (ExtractUniqueKey(out var range, out var isPlain) == false)
+				{
+					// A quoted key has its own errors
+					if (Result.GetUnsafePtrWithoutChecks()->ErrorCode == JsonOperationError.None)
+						JsonOperationResult.InvalidUniqueDeclaration(start, out *Result.GetUnsafePtrWithoutChecks());
+
+					return false;
+				}
+
+				key = NoUniqueKey - 1 - Tables->Keys[GetOrAddKey(DataPtr + range.start, range.length, isPlain)].KeyOffset;
+				SkipWhitespaces();
+			}
+
+			if (_index < Length && DataPtr[_index] == '[')
+				return ParseArray(out nodeIndex, start, key);
+
+			JsonOperationResult.ValueIsNotAnArray(_index, out *Result.GetUnsafePtrWithoutChecks());
+			return false;
+		}
+
+		// "id)" or "\"any key\")"
+		private bool ExtractUniqueKey(out RangeInt range, out bool isPlain)
+		{
+			isPlain = false;
+			SkipWhitespaces();
+
+			if (_index < Length && DataPtr[_index] == '"')
+			{
+				if (ExtractKey(DataPtr, Length, ref _index, out range, out isPlain) == false)
+					return false;
+			}
+			else
+			{
+				var start = _index;
+
+				while (_index < Length && IsNameCharacter(DataPtr[_index]))
+					_index++;
+
+				range = new RangeInt(start, _index - start);
+
+				if (range.length == 0)
+					return false;
+			}
+
+			SkipWhitespaces();
+
+			if (_index >= Length || DataPtr[_index] != ')')
+				return false;
+
+			_index++;
+			return true;
+		}
+
+		// Any other character needs quotes around the key
+		private static bool IsNameCharacter(byte c)
+		{
+			return (uint)((c | 0x20) - 'a') < 26u || (uint)(c - '0') < 10u || c == '_' || c == '-' || c >= 0x80;
+		}
+
+		private bool ParseArray(out int nodeIndex, int uniqueStart, int uniqueKey)
+		{
+			nodeIndex = NativeJsonSchema.InvalidNodeIndex;
+
+			if (++_depth >= ScopeDepthLimit)
+			{
+				JsonOperationResult.ScopeDepthLimitExceeded(_index, ScopeDepthLimit, out *Result.GetUnsafePtrWithoutChecks());
+				goto RETURN_FALSE;
+			}
+			
+			// Consume opening bracket
+			_index++;
+
+			if (ParseNode(out var elementNodeIndex) == false)
+				goto RETURN_FALSE;
+
+			SkipWhitespaces();
+
+			if (_index >= Length || DataPtr[_index] != ']')
+			{
+				JsonOperationResult.UnexpectedEndWhileParsingArray(_index, out *Result.GetUnsafePtrWithoutChecks());
+				goto RETURN_FALSE;
+			}
+			
+			// Consume closing bracket
+			_index++;
+			
+			var isUnique = uniqueStart >= 0;
+			nodeIndex = GetOrAddNode(RuntimeJsonSchemaNode.CreateArray(elementNodeIndex, isUnique, uniqueKey));
+
+			if (isUnique)
+				_uniqueArrays.Add(new int2(nodeIndex, uniqueStart));
+
+			_depth--;
+			return true;
+			RETURN_FALSE:
+			_depth--;
+			return false;
+		}
+		
+		private bool ParseAnchorDeclaration(out int nodeIndex)
+		{
+			nodeIndex = NativeJsonSchema.InvalidNodeIndex;
+			
+			var startIndex = _index;
+
+			while (_index < Length && DataPtr[_index] != (byte)')')
+			{
+				if (DataPtr[_index] == '"' || DataPtr[_index] == '\\')
+					_stream = null;
+
+				_index++;
+			}
+
+			if (_index == startIndex || _index >= Length)
+			{
+				JsonOperationResult.InvalidAnchorDeclaration(_index, out *Result.GetUnsafePtrWithoutChecks());
+				return false;
+			}
+
+			var length = _index - startIndex;
+			var hash = StringUtils.CalculateFNV1aHash(new ReadOnlySpan<byte>(DataPtr + startIndex, length));
+			
+			// Consume closing bracket
+			_index++;
+			
+			if (AnchorHashToNodeIndexMap.ContainsKey(hash))
+			{
+				JsonOperationResult.DuplicateAnchorDeclaration(startIndex, length, out *Result.GetUnsafePtrWithoutChecks());
+				return false;
+			}
+			
+			var localId = --_nextUnresolvedId;
+			AnchorHashToNodeIndexMap[hash] = localId;
+			
+			if (ParseNode(out nodeIndex) == false)
+				return false;
+
+			LocalIdToNodeIndexMap[localId] = nodeIndex;
+			AnchorHashToNodeIndexMap[hash] = nodeIndex;
+			return true;
+		}
+
+		private bool ParseDecimalDeclaration(out int nodeIndex)
+		{
+			nodeIndex = NativeJsonSchema.InvalidNodeIndex;
+
+			var data = DataPtr;
+			var length = Length;
+			var index = SkipWhitespaces(data, length, _index);
+
+			var options = (JsonNumberOptions)0;
+			var min = 0.0;
+			var max = 0.0;
+
+			// Limits are optional
+			if (index >= length || data[index] != '(')
+			{
+				_index = index;
+				nodeIndex = GetOrAddNode(RuntimeJsonSchemaNode.CreateNumber(options, min, max));
+				return true;
+			}
+
+			var openingBracket = index;
+
+			// Consume opening bracket
+			index++;
+
+			while (true)
+			{
+				index = SkipWhitespaces(data, length, index);
+
+				if (index < length && data[index] == ')')
+					break;
+
+				var isLimit = TryConsumeLimitName(data, length, ref index, ref options, out var isMin);
+
+				index = SkipWhitespaces(data, length, index);
+
+				if (isLimit == false || index >= length)
+				{
+					JsonOperationResult.InvalidDecimalDeclaration(index, out *Result.GetUnsafePtrWithoutChecks());
+					return false;
+				}
+
+				if (ParseDecimalBound(ref index, out var value) == false)
+					return false;
+
+				if (isMin)
+					min = value;
+				else
+					max = value;
+
+				index = SkipWhitespaces(data, length, index);
+
+				if (index < length && data[index] == ',')
+					index++;
+			}
+
+			// Limits no number can meet
+			if ((options & JsonNumberOptions.MinBound) != 0 && (options & JsonNumberOptions.MaxBound) != 0 && min > max)
+			{
+				JsonOperationResult.InvalidDecimalDeclaration(openingBracket, out *Result.GetUnsafePtrWithoutChecks());
+				return false;
+			}
+
+			// Consume closing bracket
+			_index = index + 1;
+
+			nodeIndex = GetOrAddNode(RuntimeJsonSchemaNode.CreateNumber(options, min, max));
+			return true;
+		}
+
+		// "min:" or "max:", each at most once. False if there is anything else
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		private static bool TryConsumeLimitName(byte* data, int length, ref int index, ref JsonNumberOptions options, out bool isMin)
+		{
+			isMin = false;
+
+			if (index + 4 > length)
+				return false;
+
+			var name = *(uint*)(data + index);
+
+			if (name != MinMagic && name != MaxMagic)
+				return false;
+
+			isMin = name == MinMagic;
+			var option = isMin ? JsonNumberOptions.MinBound : JsonNumberOptions.MaxBound;
+
+			if ((options & option) != 0)
+				return false;
+
+			options |= option;
+			index += 4;
+			return true;
+		}
+
+		// A limit of a decimal: at the '-' or the first digit
+		private bool ParseDecimalBound(ref int index, out double value)
+		{
+			value = 0.0;
+
+			var negative = DataPtr[index] == '-';
+
+			if (negative)
+				index++;
+
+			if (index >= Length)
+			{
+				JsonOperationResult.InvalidDecimalDeclaration(index, out *Result.GetUnsafePtrWithoutChecks());
+				return false;
+			}
+
+			if (NumberParsingUtils.ParseDecimalNumber(DataPtr, Length, ref index, ref *Result.GetUnsafePtrWithoutChecks(),
+				    out var integerRange, out var fractionRange, out var exponentRange) == false)
+				return false;
+
+			value = NumberParsingUtils.ParseFloat64(DataPtr, integerRange, fractionRange, exponentRange);
+
+			if (value > double.MaxValue)
+			{
+				JsonOperationResult.DecimalNumberOverflow(index, out *Result.GetUnsafePtrWithoutChecks());
+				return false;
+			}
+
+			if (negative)
+				value = -value;
+
+			return true;
+		}
+
+		private bool ParseNumberDeclaration(out int nodeIndex)
+		{
+			nodeIndex = NativeJsonSchema.InvalidNodeIndex;
+
+			var data = DataPtr;
+			var length = Length;
+			var index = SkipWhitespaces(data, length, _index);
+
+			var options = JsonNumberOptions.WholeNumber;
+			var min = 0L;
+			var max = 0L;
+
+			// Limits are optional
+			if (index >= length || data[index] != '(')
+			{
+				_index = index;
+				nodeIndex = GetOrAddNode(RuntimeJsonSchemaNode.CreateNumber(options, min, max));
+				return true;
+			}
+
+			var openingBracket = index;
+
+			// Consume opening bracket
+			index++;
+
+			while (true)
+			{
+				index = SkipWhitespaces(data, length, index);
+
+				if (index < length && data[index] == ')')
+					break;
+
+				var isLimit = TryConsumeLimitName(data, length, ref index, ref options, out var isMin);
+
+				index = SkipWhitespaces(data, length, index);
+
+				if (isLimit == false || index >= length)
+				{
+					JsonOperationResult.InvalidNumberDeclaration(index, out *Result.GetUnsafePtrWithoutChecks());
+					return false;
+				}
+
+				if (ParseWholeBound(data, length, ref index, out var value) == false)
+					return false;
+
+				if (isMin)
+					min = value;
+				else
+					max = value;
+
+				index = SkipWhitespaces(data, length, index);
+
+				if (index < length && data[index] == ',')
+					index++;
+			}
+
+			// Limits no number can meet
+			if ((options & JsonNumberOptions.MinBound) != 0 && (options & JsonNumberOptions.MaxBound) != 0 && min > max)
+			{
+				JsonOperationResult.InvalidNumberDeclaration(openingBracket, out *Result.GetUnsafePtrWithoutChecks());
+				return false;
+			}
+
+			// Consume closing bracket
+			_index = index + 1;
+
+			nodeIndex = GetOrAddNode(RuntimeJsonSchemaNode.CreateNumber(options, min, max));
+			return true;
+		}
+
+		// A limit of a whole number: at the '-' or the first digit
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		private bool ParseWholeBound(byte* data, int length, ref int index, out long value)
+		{
+			// Up to 7 digits and what follows them
+			if (Hint.Likely(length - index >= 8))
+			{
+				var chunk = *(ulong*)(data + index);
+				var digitCount = math.tzcnt(Int64Parser.NonDigitMaskUtf8(chunk)) >> 3;
+
+				// No leading zero
+				if (Hint.Likely((uint)(digitCount - 1) < 7u & ((byte)chunk != '0' | digitCount == 1)))
+				{
+					value = (long)Int64Parser.Parse8Digits((chunk & 0x0F0F_0F0F_0F0F_0F0Ful) << (64 - 8 * digitCount));
+					index += digitCount;
+					return true;
+				}
+			}
+
+			index = ParseAnyWholeBound(index, out value);
+			return index >= 0;
+		}
+
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		private int ParseAnyWholeBound(int index, out long value)
+		{
+			value = 0L;
+
+			var negative = DataPtr[index] == '-';
+
+			if (negative)
+				index++;
+
+			var digitCount = index < Length && (uint)(DataPtr[index] - '0') <= 9u
+				? Int64Parser.GetNumberLength(DataPtr + index, Length - index, negative)
+				: 0;
+
+			if (digitCount == 0)
+			{
+				JsonOperationResult.InvalidNumberDeclaration(index, out *Result.GetUnsafePtrWithoutChecks());
+				return -1;
+			}
+
+			var magnitude = Int64Parser.ParseDigits(DataPtr + index, digitCount);
+			value = negative ? unchecked(-magnitude) : magnitude;
+			return index + digitCount;
+		}
+
+		private bool ParseReferenceDeclaration(out int nodeIndex)
+		{
+			nodeIndex = NativeJsonSchema.InvalidNodeIndex;
+
+			var startIndex = _index;
+
+			while (_index < Length && DataPtr[_index] != (byte)')')
+			{
+				if (DataPtr[_index] == '"' || DataPtr[_index] == '\\')
+					_stream = null;
+
+				_index++;
+			}
+
+			var length = _index - startIndex;
+			
+			if (length == 0 || _index >= Length)
+			{
+				JsonOperationResult.InvalidReferenceDeclaration(_index, out *Result.GetUnsafePtrWithoutChecks());
+				return false;
+			}
+			
+			var hash = StringUtils.CalculateFNV1aHash(new ReadOnlySpan<byte>(DataPtr + startIndex, length));
+			
+			// Consume closing bracket
+			_index++;
+			
+			if (AnchorHashToNodeIndexMap.TryGetValue(hash, out nodeIndex))
+				return true;
+
+			nodeIndex = --_nextUnresolvedId;
+			RefHashToByteRange[hash] = new RangeInt(startIndex, length);
+			LocalIdToAnchorHashMap[nodeIndex] = hash;
+			return true;
+		}
+		
+		private bool ParseStringDeclaration(out int nodeIndex)
+		{
+			nodeIndex = NativeJsonSchema.InvalidNodeIndex;
+			
+			SkipWhitespaces();
+			
+			// Perfectly valid string declaration
+			if (_index >= Length || DataPtr[_index] != '(')
+			{
+				nodeIndex = GetOrAddNode(RuntimeJsonSchemaNode.CreateString(0, 0, 0));
+				return true;
+			}
+			
+			var openingBracket = _index;
+
+			// Consume opening bracket
+			_index++;
+
+			JsonStringOptions options = 0;
+			var isEmptySet = false;
+			var min = 0u;
+			var max = 0u;
+
+			while (true)
+			{
+				SkipWhitespaces();
+
+				if (_index >= Length)
+				{
+					JsonOperationResult.UnexpectedEndWhileParsingDeclaration(_index, out *Result.GetUnsafePtrWithoutChecks());
+					return false;
+				}
+
+				if (DataPtr[_index] == ')')
+					break;
+
+				var chunk = LoadChunk();
+				bool isValid;
+
+				if (isEmptySet == false && (chunk & SixSymbolMask) == EmptyMagic)
+				{
+					_index += 6;
+					isEmptySet = true;
+					isValid = ParseEmptyOption(ref options);
+				}
+				else if ((options & JsonStringOptions.MinLength) == 0 && (uint)chunk == MinMagic)
+				{
+					_index += 4;
+					options |= JsonStringOptions.MinLength;
+					isValid = ParseStringLimit(out min);
+				}
+				else if ((options & JsonStringOptions.MaxLength) == 0 && (uint)chunk == MaxMagic)
+				{
+					_index += 4;
+					options |= JsonStringOptions.MaxLength;
+					isValid = ParseStringLimit(out max);
+				}
+				else
+				{
+					// An unknown option, or one given twice
+					isValid = false;
+				}
+
+				if (isValid == false)
+				{
+					JsonOperationResult.InvalidStringDeclaration(_index, out *Result.GetUnsafePtrWithoutChecks());
+					return false;
+				}
+
+				SkipWhitespaces();
+
+				if (_index < Length && DataPtr[_index] == ',')
+					_index++;
+			}
+
+			// Limits no string can meet, or that say less than they seem to: "min: 0" doesn't allow empty strings
+			var canBeEmpty = (options & JsonStringOptions.CanBeEmpty) != 0;
+			var hasMin = (options & JsonStringOptions.MinLength) != 0;
+			var hasMax = (options & JsonStringOptions.MaxLength) != 0;
+			var shortest = hasMin ? min : canBeEmpty ? 0u : 1u;
+
+			if (hasMin && (canBeEmpty || min == 0) || hasMax && max < shortest)
+			{
+				JsonOperationResult.ConflictingStringLimits(openingBracket, out *Result.GetUnsafePtrWithoutChecks());
+				return false;
+			}
+
+			// Consume closing bracket
+			_index++;
+
+			nodeIndex = GetOrAddNode(RuntimeJsonSchemaNode.CreateString(options, min, max));
+			return true;
+		}
+
+		// The value after "empty:"
+		private bool ParseEmptyOption(ref JsonStringOptions options)
+		{
+			SkipWhitespaces();
+
+			var remaining = Length - _index;
+
+			if (remaining >= 4 && *(uint*)(DataPtr + _index) == TrueMagic)
+			{
+				_index += 4;
+				options |= JsonStringOptions.CanBeEmpty;
+				return true;
+			}
+
+			if (remaining >= 5 && (LoadChunk() & FiveSymbolMask) == FalseMagic)
+			{
+				_index += 5;
+				return true;
+			}
+
+			return false;
+		}
+
+		// The value after "min:" or "max:": digits, at most int.MaxValue (no input is longer)
+		private bool ParseStringLimit(out uint limit)
+		{
+			SkipWhitespaces();
+
+			var start = _index;
+			var value = 0L;
+
+			while (_index < Length && (uint)(DataPtr[_index] - '0') <= 9u)
+			{
+				value = value * 10 + (DataPtr[_index] - '0');
+
+				if (value > int.MaxValue)
+				{
+					limit = 0;
+					return false;
+				}
+
+				_index++;
+			}
+
+			limit = (uint)value;
+			return _index > start;
+		}
+
+		// The next 8 bytes, zeros past the end of the text
+		private ulong LoadChunk()
+		{
+			var remaining = Length - _index;
+
+			if (remaining >= 8)
+				return *(ulong*)(DataPtr + _index);
+
+			var chunk = 0ul;
+
+			for (var i = remaining - 1; i >= 0; i--)
+				chunk = chunk << 8 | DataPtr[_index + i];
+
+			return chunk;
+		}
+
+		private int GetOrAddNode(in RuntimeJsonSchemaNode node) => Tables->GetOrAddNode(ref Nodes, node);
+
+		private void SkipWhitespaces()
+		{
+			_index = SkipWhitespaces(DataPtr, Length, _index);
+		}
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		private static int SkipWhitespaces(byte* data, int length, int index)
+		{
+			return JsonTextSearch<Utf8CodeUnits>.SkipWhitespaces(data, length, index);
+		}
+	}
+}

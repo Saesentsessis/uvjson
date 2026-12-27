@@ -19,7 +19,7 @@ using UnityEngine.Pool;
 namespace Saesentsessis.Editor.Json.Schema.Importing
 {
 	[BurstCompile]
-	[ScriptedImporter(14, "uvjsonschema")]
+	[ScriptedImporter(15, "uvjsonschema")]
 	public class JsonSchemaImporter : ScriptedImporter
 	{
 		private const int TrailingByteOffset = 8;

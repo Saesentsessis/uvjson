@@ -14,6 +14,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 - Schemas made from C# types accept every value of a `ulong` field. They rejected those above `9223372036854775807`.
+- Whole numbers with limits, such as every `int` field of a schema made from a C# type, are checked faster: UTF-8 text up to twice as fast on a PC, and
+  mostly by 15 to 35% on phones.
+- The stored form of compiled schemas. Unity imports the schemas in a project again by itself; an AssetBundle with schemas has to be built again.
 
 ## [0.1.1] - 2026-12-27
 
