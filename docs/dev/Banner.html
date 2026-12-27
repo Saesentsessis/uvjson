@@ -1,0 +1,27 @@
+<!-- resources/images/Banner.png: chrome --headless=new --hide-scrollbars --force-device-scale-factor=2 --window-size=1280,640 --screenshot=<file.png> <this file> -->
+<meta charset=utf-8><style>pre{tab-size:2}*{box-sizing:border-box}body{margin:0;width:1280px;height:640px;background:#1b1d21;color:#e6e6e6;font-family:Segoe UI;padding:44px 56px;position:relative}
+.h{display:flex;gap:28px;align-items:center}h1{margin:0;font-size:64px;line-height:1;letter-spacing:1px}h2{margin:12px 0 0;font-size:26px;font-weight:400;color:#b4b8c0}
+.p{display:flex;gap:28px;margin-top:32px}.b{flex:1;background:#2a2a2a;border:1px solid #3a3c42;border-radius:12px;overflow:hidden}.t{font-size:18px;color:#9aa0aa;padding:10px 20px;background:#25272c;border-bottom:1px solid #3a3c42}
+pre{margin:0;padding:14px 20px;font:21px/30px Cascadia Mono,Consolas;color:#c4c4c4}.bad{background:#ff5a4d2e;display:inline-block;width:calc(100% + 40px);margin:0 -20px;padding:0 20px}.bad b{color:#ff7a6e}
+.e{margin-top:24px;background:#ff5a4d1f;border:1px solid #ff5a4d80;border-radius:12px;padding:14px 20px;font:19px/26px Cascadia Mono,Consolas;color:#ffb3ab;white-space:nowrap}
+.a{position:absolute;right:56px;top:40px;width:118px;height:118px;border-radius:50%;border:3px solid #959794}</style>
+<div class=h><svg width=124 height=105 xmlns="http://www.w3.org/2000/svg" viewBox="50 82 412 348"><path d="M196 112 C150 112 142 134 142 170 L142 206 C142 236 130 256 100 256 C130 256 142 276 142 306 L142 342 C142 378 150 400 196 400" transform="translate(-18 0)" fill="none" stroke="#ff00c1" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/><path d="M196 112 C150 112 142 134 142 170 L142 206 C142 236 130 256 100 256 C130 256 142 276 142 306 L142 342 C142 378 150 400 196 400" transform="translate(530 0) scale(-1 1)" fill="none" stroke="#ff00c1" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/><path d="M186 262 L238 314 L332 204" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke="#0affc2" stroke-width="42"/></svg><div><h1>UVJSON</h1><h2>Catch broken JSON before your Unity game reads it</h2></div></div>
+<img class=a src="https://github.com/Saesentsessis.png?size=460">
+<div class=p><div class=b><div class=t>Your schema</div><pre><span style="color:#ff00c1">{</span>
+	<span style="color:#c4c4c4">"version"</span>: <span style="color:#ffe600">#string</span><span style="color:#ccffee">(min: 1)</span>,
+	<span style="color:#c4c4c4">"maxPlayers"</span>: <span style="color:#ffe600">#number</span><span style="color:#ccffee">(min: 1, max: 64)</span>,
+	<span style="color:#c4c4c4">"maps"</span>: <span style="color:#0affc2">[</span> <span style="color:#ffe600">#string</span> <span style="color:#0affc2">]</span>,
+	<span style="color:#ccffee">#optional</span> <span style="color:#c4c4c4">"event"</span>: <span style="color:#0affc2">{</span>
+		<span style="color:#c4c4c4">"name"</span>: <span style="color:#ffe600">#string</span>,
+		<span style="color:#c4c4c4">"active"</span>: <span style="color:#ffe600">#bool</span>
+	<span style="color:#0affc2">}</span>
+<span style="color:#ff00c1">}</span></pre></div><div class=b><div class=t>What the server sent</div><pre><span style="color:#ff00c1">{</span>
+	<span style="color:#c4c4c4">"version"</span>: <span style="color:#e6e6e6">&quot;1.4.0&quot;</span>,
+<span class="bad">	<span style="color:#c4c4c4">"maxPlayers"</span>: <b>128</b>,</span>
+	<span style="color:#c4c4c4">"maps"</span>: <span style="color:#0affc2">[</span> <span style="color:#e6e6e6">&quot;docks&quot;</span>, <span style="color:#e6e6e6">&quot;ruins&quot;</span> <span style="color:#0affc2">]</span>,
+	<span style="color:#c4c4c4">"event"</span>: <span style="color:#0affc2">{</span>
+		<span style="color:#c4c4c4">"name"</span>: <span style="color:#e6e6e6">&quot;Winter&quot;</span>,
+		<span style="color:#c4c4c4">"active"</span>: <span style="color:#e6e6e6">true</span>
+	<span style="color:#0affc2">}</span>
+<span style="color:#ff00c1">}</span></pre></div></div>
+<div class=e>Error while parsing number: Whole number must be less than or equal to 64. (3:16): 128</div>
